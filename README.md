@@ -76,20 +76,6 @@ Filehusk keeps files confidential and tamper-evident at rest and in transit.
 
 [SECURITY.md](SECURITY.md) has the details.
 
-## Browser support
-
-| Browser | How results are saved | Tested |
-|---|---|---|
-| Chrome, Edge (desktop) | Straight to a folder you choose, at any size | Yes, in Chromium |
-| Firefox | Streamed to Downloads | Yes |
-| Safari 17 or later | Streamed to Downloads, or built in memory | Only in WebKit, Safari's engine |
-| Firefox private window | Built in memory; warns above 1 GB | No |
-| Chrome on Android | Streamed to Downloads | No |
-
-In Downloads, separate files lose their folders, and an archive decrypts to a
-single `.tar`. Every browser needs HTTPS (or `localhost`), Web Crypto and
-module workers.
-
 ## Self-hosting
 
 Filehusk is a static site. Serve `dist/` over HTTPS, from any path.
