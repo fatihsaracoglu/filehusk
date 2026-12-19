@@ -1,8 +1,4 @@
-/**
- * Render the app icons, the README logo and the GitHub social preview from
- * public/icons/icon.svg (run after changing the SVG): npm run icons.
- * Uses Playwright's Chromium and the bundled Inter font; no network.
- */
+/** Run after changing public/icons/icon.svg: npm run icons. Uses Playwright's Chromium; no network. */
 import { chromium } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 

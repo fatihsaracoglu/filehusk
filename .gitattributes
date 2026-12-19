@@ -1,4 +1,4 @@
-# LF everywhere, so the shell script and checksummed files work on every OS.
+# LF everywhere, so checksummed files are identical on every OS.
 * text=auto eol=lf
 
 # Compared byte for byte by the tests: never convert.

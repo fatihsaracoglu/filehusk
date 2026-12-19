@@ -5,7 +5,6 @@ import { VaultError, type ErrorCode } from '../src/core/errors';
 import { createKeyContext, type Credentials, KeyRing, type KeyContext } from '../src/core/keys';
 import { encryptStream, readHeader, unlock, type EncryptOptions } from '../src/core/stream';
 
-/** Deterministic randomness for reproducible vectors: SHA-256(seed ‖ counter). */
 export function seededRandom(seed: string): RandomSource {
   let counter = 0;
   return (n) => {
@@ -21,7 +20,6 @@ export function seededRandom(seed: string): RandomSource {
   };
 }
 
-/** Pseudo-random plaintext of a given length (fast, not crypto). */
 export function pattern(len: number, seed = 1): Bytes {
   const out = new Uint8Array(len);
   let x = seed >>> 0 || 1;
@@ -40,7 +38,6 @@ export async function collect(src: AsyncIterable<Uint8Array>): Promise<Bytes> {
   return concat(...parts);
 }
 
-/** Feed bytes in uneven pieces to exercise re-chunking. */
 export async function* pieces(data: Uint8Array, sizes = [1, 7, 4096, 65_537, 1 << 20]): AsyncGenerator<Uint8Array> {
   let off = 0;
   let i = 0;
@@ -97,10 +94,6 @@ export async function decryptBytes(vault: Uint8Array, creds: Credentials, keys?:
   return { plaintext: await collect(u.plaintext), path: u.path };
 }
 
-/**
- * Decrypt and record what plaintext was released before the failure, so tests
- * can check that nothing from a failing chunk leaks out.
- */
 export async function decryptExpectingError(
   vault: Uint8Array,
   creds: Credentials,

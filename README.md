@@ -33,6 +33,8 @@ nothing to a server, and keeps working offline after the first visit.
   10 GiB encrypts in about 43 seconds in Chromium.
 - **No network:** a strict Content Security Policy stops the page from sending
   data anywhere.
+- **English and Turkish**, following the browser's language. You can
+  [add another](#translations).
 - **No lock-in:** [FORMAT.md](FORMAT.md) specifies every byte, and a
   [small Node script](tools/decrypt.ts) decrypts files without the app.
 
@@ -109,6 +111,17 @@ in WSL or Linux.
 Ground rules: the file format is frozen, so every file in `tests/vectors/` must
 keep decrypting. No network access, no unauthenticated or home-made
 cryptography, and no secrets or file names in storage, URLs or logs.
+
+## Translations
+
+To add a language:
+
+1. Copy [`src/i18n/tr.ts`](src/i18n/tr.ts) to a file named after the language
+   code, such as `de.ts`, and translate the texts. The English originals are in
+   [`en.ts`](src/i18n/en.ts) and [`error-text.ts`](src/core/error-text.ts).
+2. List it in [`src/i18n/index.ts`](src/i18n/index.ts).
+3. Run `npm run typecheck`, which reports missing texts, then `npm test` and
+   `npm run ui-check`, which finds labels that don't fit.
 
 ## Licence and credits
 

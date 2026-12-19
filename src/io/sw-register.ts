@@ -1,7 +1,3 @@
-/**
- * Register the service worker and wait (briefly) until it controls the page,
- * so streamed downloads can be offered on the very first visit.
- */
 export async function registerServiceWorker(timeoutMs = 3000): Promise<boolean> {
   const sw = navigator.serviceWorker;
   if (!sw) return false; // e.g. Firefox private windows

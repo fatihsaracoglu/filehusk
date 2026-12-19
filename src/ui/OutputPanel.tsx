@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { ARGON2_LIMITS, CHUNK_LOG2_MAX, CHUNK_LOG2_MIN, Cipher, FILE_EXTENSION, KDF_DEFAULTS, Kdf, type KdfParams, PBKDF2_LIMITS, SCRYPT_LIMITS } from '../core/constants';
+import { msg } from '../i18n';
 import { formatBinary } from './format';
 import { AlertIcon, ChevronIcon, SlidersIcon } from './icons';
 import { kdfName } from './plan';
 import type { EncryptSettings, Field } from './plan';
 import { segStyle, StepHead } from './Step';
-
-// ---------- output ----------
 
 interface OutputProps {
   readonly settings: EncryptSettings;
@@ -23,23 +22,23 @@ export function OutputPanel({ settings: s, onSettings, suggestedName, warnings, 
   const nameErr = errorFor('archiveName');
   return (
     <section className="step" aria-labelledby="out-h">
-      <StepHead n={3} id="out-h" title="Save" done={done} />
+      <StepHead n={3} id="out-h" title={msg.save.title} done={done} />
       <div className="step-body">
       <fieldset className="segmented" style={segStyle(2, s.layout === 'archive' ? 0 : 1)}>
-        <legend className="sr-only">How to package the files</legend>
+        <legend className="sr-only">{msg.save.packaging}</legend>
         <label className={s.layout === 'archive' ? 'seg on' : 'seg'}>
           <input type="radio" name="layout" checked={s.layout === 'archive'} onChange={() => onSettings({ layout: 'archive' })} />
-          One archive
+          {msg.save.archive}
         </label>
         <label className={s.layout === 'per-file' ? 'seg on' : 'seg'}>
           <input type="radio" name="layout" checked={s.layout === 'per-file'} onChange={() => onSettings({ layout: 'per-file' })} />
-          One per file
+          {msg.save.perFile}
         </label>
       </fieldset>
 
       {s.layout === 'archive' ? (
         <div className="field">
-          <label htmlFor="archive-name">Archive name</label>
+          <label htmlFor="archive-name">{msg.save.archiveName}</label>
           <div className="input-row suffix">
             <input
               id="archive-name"
@@ -53,14 +52,14 @@ export function OutputPanel({ settings: s, onSettings, suggestedName, warnings, 
             <span className="suffix-text mono">{FILE_EXTENSION}</span>
           </div>
           {nameErr && <p className="field-error">{nameErr}</p>}
-          <p className="hint">The folder structure, names and sizes inside stay hidden. Only the total size shows.</p>
+          <p className="hint">{msg.save.archiveHint}</p>
         </div>
       ) : (
         <label className="check">
           <input type="checkbox" checked={s.encryptNames} onChange={(e) => onSettings({ encryptNames: e.target.checked })} />
           <span>
-            Hide file names
-            <span className="hint block">Each file gets a random name; the real name is stored encrypted inside it.</span>
+            {msg.save.hideNames}
+            <span className="hint block">{msg.save.hideNamesHint}</span>
           </span>
         </label>
       )}
@@ -82,7 +81,7 @@ function Where({ where, tierHint }: { where: string; tierHint: string | null }) 
   return (
     <div className="where">
       <p>
-        <span className="label-inline">Where</span> {where}
+        <span className="label-inline">{msg.save.where}</span> {where}
       </p>
       {tierHint && <p className="hint">{tierHint}</p>}
     </div>
@@ -92,7 +91,7 @@ function Where({ where, tierHint }: { where: string; tierHint: string | null }) 
 export function DecryptOutputPanel({ warnings, where, tierHint, done }: { warnings: readonly string[]; where: string; tierHint: string | null; done: boolean }) {
   return (
     <section className="step" aria-labelledby="dout-h">
-      <StepHead n={3} id="dout-h" title="Save" done={done} />
+      <StepHead n={3} id="dout-h" title={msg.save.title} done={done} />
       <div className="step-body">
       {warnings.map((w) => (
         <p key={w} className="warning">
@@ -101,13 +100,11 @@ export function DecryptOutputPanel({ warnings, where, tierHint, done }: { warnin
         </p>
       ))}
       <Where where={where} tierHint={tierHint} />
-      <p className="hint">Every chunk is authenticated before it is saved. If a file fails, nothing from it is kept and Filehusk says which chunk failed.</p>
+      <p className="hint">{msg.save.decryptHint}</p>
       </div>
     </section>
   );
 }
-
-// ---------- advanced ----------
 
 function NumberField(props: {
   id: string;
@@ -156,25 +153,26 @@ interface AdvancedProps {
   readonly onCalibrate: () => void;
 }
 
-const KDFS: readonly { value: Exclude<Kdf, 0>; label: string; note: string }[] = [
-  { value: Kdf.Argon2id, label: 'Argon2id', note: 'Recommended. Memory-hard, so guessing on GPUs is expensive.' },
-  { value: Kdf.Scrypt, label: 'scrypt', note: 'Memory-hard. A good choice where Argon2id isn’t accepted.' },
-  { value: Kdf.Pbkdf2Sha256, label: 'PBKDF2-SHA-256', note: 'For compatibility or FIPS environments only. Much cheaper to attack with GPUs.' },
-];
+const KDFS = [
+  { value: Kdf.Argon2id, label: 'Argon2id', note: 'argon2Note' },
+  { value: Kdf.Scrypt, label: 'scrypt', note: 'scryptNote' },
+  { value: Kdf.Pbkdf2Sha256, label: 'PBKDF2-SHA-256', note: 'pbkdf2Note' },
+] as const;
 
 export function AdvancedPanel(p: AdvancedProps) {
   const s = p.settings;
   const k = s.kdf;
   const setKdf = (part: Partial<KdfParams>) => p.onSettings({ kdf: { ...k, ...part } });
   const off = !p.kdfActive;
+  const t = msg.advanced;
   return (
     <div className="advanced">
       <fieldset className="group">
-        <legend>Cipher</legend>
+        <legend>{t.cipher}</legend>
         <label className="radio">
           <input type="radio" name="cipher" checked={s.cipher === Cipher.Aes256Gcm} onChange={() => p.onSettings({ cipher: Cipher.Aes256Gcm })} />
           <span>
-            AES-256-GCM <span className="hint block">Default. Hardware-accelerated on almost every device.</span>
+            AES-256-GCM <span className="hint block">{t.aesNote}</span>
           </span>
         </label>
         <label className="radio">
@@ -185,19 +183,19 @@ export function AdvancedPanel(p: AdvancedProps) {
             onChange={() => p.onSettings({ cipher: Cipher.XChaCha20Poly1305 })}
           />
           <span>
-            XChaCha20-Poly1305 <span className="hint block">Fast in software, with long random nonces.</span>
+            XChaCha20-Poly1305 <span className="hint block">{t.xchachaNote}</span>
           </span>
         </label>
       </fieldset>
 
       <fieldset className="group" disabled={off}>
-        <legend>Key derivation</legend>
-        {off && <p className="hint">Only used with a passphrase.</p>}
+        <legend>{t.kdf}</legend>
+        {off && <p className="hint">{t.kdfOff}</p>}
         {KDFS.map((d) => (
           <label key={d.value} className="radio">
             <input type="radio" name="kdf" checked={k.kdf === d.value} onChange={() => p.onSettings({ kdf: KDF_DEFAULTS[d.value] })} />
             <span>
-              {d.label} <span className="hint block">{d.note}</span>
+              {d.label} <span className="hint block">{t[d.note]}</span>
             </span>
           </label>
         ))}
@@ -206,7 +204,7 @@ export function AdvancedPanel(p: AdvancedProps) {
             <>
               <NumberField
                 id="kdf-first"
-                label="Memory"
+                label={t.memory}
                 unit="MiB"
                 value={Math.round(k.p1 / 1024)}
                 min={Math.ceil(ARGON2_LIMITS.mMin / 1024)}
@@ -215,21 +213,21 @@ export function AdvancedPanel(p: AdvancedProps) {
                 invalid={!!p.kdfError}
                 onChange={(n) => setKdf({ p1: n * 1024 })}
               />
-              <NumberField id="kdf-t" label="Passes" value={k.p2} min={ARGON2_LIMITS.tMin} max={ARGON2_LIMITS.tMax} disabled={off} invalid={!!p.kdfError} onChange={(n) => setKdf({ p2: n })} />
-              <NumberField id="kdf-p" label="Lanes" value={k.p3} min={ARGON2_LIMITS.pMin} max={ARGON2_LIMITS.pMax} disabled={off} invalid={!!p.kdfError} onChange={(n) => setKdf({ p3: n })} />
+              <NumberField id="kdf-t" label={t.passes} value={k.p2} min={ARGON2_LIMITS.tMin} max={ARGON2_LIMITS.tMax} disabled={off} invalid={!!p.kdfError} onChange={(n) => setKdf({ p2: n })} />
+              <NumberField id="kdf-p" label={t.lanes} value={k.p3} min={ARGON2_LIMITS.pMin} max={ARGON2_LIMITS.pMax} disabled={off} invalid={!!p.kdfError} onChange={(n) => setKdf({ p3: n })} />
             </>
           )}
           {k.kdf === Kdf.Scrypt && (
             <>
-              <NumberField id="kdf-first" label="Cost (log₂ N)" value={k.p1} min={SCRYPT_LIMITS.logNMin} max={SCRYPT_LIMITS.logNMax} disabled={off} invalid={!!p.kdfError} onChange={(n) => setKdf({ p1: n })} />
-              <NumberField id="kdf-r" label="Block size r" value={k.p2} min={SCRYPT_LIMITS.rMin} max={SCRYPT_LIMITS.rMax} disabled={off} invalid={!!p.kdfError} onChange={(n) => setKdf({ p2: n })} />
-              <NumberField id="kdf-p" label="Parallelism p" value={k.p3} min={SCRYPT_LIMITS.pMin} max={SCRYPT_LIMITS.pMax} disabled={off} invalid={!!p.kdfError} onChange={(n) => setKdf({ p3: n })} />
+              <NumberField id="kdf-first" label={t.cost} value={k.p1} min={SCRYPT_LIMITS.logNMin} max={SCRYPT_LIMITS.logNMax} disabled={off} invalid={!!p.kdfError} onChange={(n) => setKdf({ p1: n })} />
+              <NumberField id="kdf-r" label={t.blockSize} value={k.p2} min={SCRYPT_LIMITS.rMin} max={SCRYPT_LIMITS.rMax} disabled={off} invalid={!!p.kdfError} onChange={(n) => setKdf({ p2: n })} />
+              <NumberField id="kdf-p" label={t.parallelism} value={k.p3} min={SCRYPT_LIMITS.pMin} max={SCRYPT_LIMITS.pMax} disabled={off} invalid={!!p.kdfError} onChange={(n) => setKdf({ p3: n })} />
             </>
           )}
           {k.kdf === Kdf.Pbkdf2Sha256 && (
             <NumberField
               id="kdf-first"
-              label="Iterations"
+              label={t.iterations}
               value={k.p1}
               min={PBKDF2_LIMITS.cMin}
               max={PBKDF2_LIMITS.cMax}
@@ -239,7 +237,7 @@ export function AdvancedPanel(p: AdvancedProps) {
             />
           )}
         </div>
-        {k.kdf === Kdf.Scrypt && <p className="hint num">Uses {formatBinary(128 * k.p2 * 2 ** k.p1)} of memory.</p>}
+        {k.kdf === Kdf.Scrypt && <p className="hint num">{t.usesMemory(formatBinary(128 * k.p2 * 2 ** k.p1))}</p>}
         {p.kdfError && (
           <p id="kdf-err" className="field-error">
             {p.kdfError}
@@ -247,28 +245,28 @@ export function AdvancedPanel(p: AdvancedProps) {
         )}
         <div className="row-actions">
           <button type="button" className="btn btn-small" onClick={p.onCalibrate} disabled={off || p.calibrating}>
-            {p.calibrating ? 'Measuring…' : 'Calibrate to 1 second'}
+            {p.calibrating ? t.measuring : t.calibrate}
           </button>
           <button
             type="button"
             className="btn btn-small btn-quiet"
             onClick={() => p.onSettings({ kdf: KDF_DEFAULTS[k.kdf === Kdf.None ? Kdf.Argon2id : k.kdf] })}
           >
-            Reset
+            {t.reset}
           </button>
           {p.calibration && <span className="hint num">{p.calibration}</span>}
         </div>
       </fieldset>
 
       <fieldset className="group">
-        <legend>Data</legend>
+        <legend>{t.data}</legend>
         <div className="field inline">
-          <label htmlFor="chunk">Chunk size</label>
+          <label htmlFor="chunk">{t.chunkSize}</label>
           <select id="chunk" className="input select" value={s.chunkLog2} onChange={(e) => p.onSettings({ chunkLog2: Number(e.target.value) })}>
             {Array.from({ length: CHUNK_LOG2_MAX - CHUNK_LOG2_MIN + 1 }, (_, i) => CHUNK_LOG2_MIN + i).map((l) => (
               <option key={l} value={l}>
                 {formatBinary(2 ** l)}
-                {l === 20 ? ' (default)' : ''}
+                {l === 20 ? ` (${t.default})` : ''}
               </option>
             ))}
           </select>
@@ -276,8 +274,8 @@ export function AdvancedPanel(p: AdvancedProps) {
         <label className="check">
           <input type="checkbox" checked={s.compression} onChange={(e) => p.onSettings({ compression: e.target.checked })} />
           <span>
-            Compress before encrypting
-            <span className="hint block">Off by default: the size of compressed output can reveal something about the content.</span>
+            {t.compress}
+            <span className="hint block">{t.compressHint}</span>
           </span>
         </label>
         <label className="check">
@@ -288,9 +286,9 @@ export function AdvancedPanel(p: AdvancedProps) {
             onChange={(e) => p.onSettings({ keepTimestamps: e.target.checked })}
           />
           <span>
-            Keep modification times
+            {t.times}
             <span className="hint block">
-              {s.layout === 'archive' ? 'Stored inside the archive.' : 'Only possible with one archive.'}
+              {s.layout === 'archive' ? t.timesArchive : t.timesPerFile}
             </span>
           </span>
         </label>
@@ -299,10 +297,9 @@ export function AdvancedPanel(p: AdvancedProps) {
   );
 }
 
-/** The quiet row under the steps that summarises the advanced settings and opens the sheet. */
 export function AdvancedRow({ settings: s, kdfActive, kdfError, onOpen }: { settings: EncryptSettings; kdfActive: boolean; kdfError: string | null; onOpen: () => void }) {
   const cipher = s.cipher === Cipher.Aes256Gcm ? 'AES-256-GCM' : 'XChaCha20-Poly1305';
-  const parts = [cipher, kdfActive ? kdfName(s.kdf) : null, `${formatBinary(2 ** s.chunkLog2)} chunks`, s.compression ? 'compressed' : null].filter(Boolean);
+  const parts = [cipher, kdfActive ? kdfName(s.kdf) : null, msg.files.chunks(formatBinary(2 ** s.chunkLog2)), s.compression ? msg.files.compressed : null].filter(Boolean);
   const summary = kdfError ?? parts.join(' · ');
   return (
     <button
@@ -310,12 +307,12 @@ export function AdvancedRow({ settings: s, kdfActive, kdfError, onOpen }: { sett
       className={kdfError ? 'advanced-row bad' : 'advanced-row'}
       onClick={onOpen}
       aria-haspopup="dialog"
-      aria-label={`Advanced settings: ${summary}`}
+      aria-label={`${msg.advancedSettings}: ${summary}`}
     >
       <SlidersIcon />
       <span className="advanced-summary">{summary}</span>
       <span className="advanced-link" aria-hidden="true">
-        Advanced settings
+        {msg.advancedSettings}
       </span>
       <ChevronIcon />
     </button>

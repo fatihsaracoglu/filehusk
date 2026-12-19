@@ -1,7 +1,4 @@
-/**
- * Streaming chunked AEAD (FORMAT.md §5–6). Memory use is bounded by a few
- * chunks regardless of file size.
- */
+/** Streaming chunked AEAD (FORMAT.md §5–6). Memory use stays at a few chunks whatever the file size. */
 import { type AeadKey, deriveAead, importHkdfKey, sha256 } from './aead';
 import { type Bytes, be32, decodeUtf8, encodeUtf8, type RandomSource, systemRandom, zeroize } from './bytes';
 import {
@@ -21,7 +18,7 @@ import {
   TAG_LENGTH,
   WRAP_AAD_END,
 } from './constants';
-import { chunkLabel, VaultError } from './errors';
+import { VaultError } from './errors';
 import { type Header, parseHeader, parsePreamble, PREAMBLE_LENGTH, serializeHeader } from './header';
 import { blocks, BufferedReader, type ByteSource, deflate, inflate, iterate } from './io';
 import type { KeyContext, KeyRing } from './keys';
@@ -32,24 +29,22 @@ export interface EncryptOptions {
   readonly cipher: Cipher;
   readonly compression?: Compression;
   readonly chunkLog2?: number;
-  /** Required for Mode.NamedFile: the relative path stored encrypted. */
   readonly path?: string;
 }
 
 export interface StreamHooks {
   readonly signal?: AbortSignal | undefined;
-  /** Called after each chunk with the number of input bytes consumed so far. */
   readonly onProgress?: ((bytesIn: number) => void) | undefined;
   readonly random?: RandomSource | undefined;
 }
 
 function checkAbort(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) throw new VaultError('CANCELLED', 'The job was cancelled.');
+  if (signal?.aborted) throw new VaultError('CANCELLED', ['cancelled']);
 }
 
 export function chunkNonce(prefix: Bytes, index: number, last: boolean): Bytes {
   if (!Number.isInteger(index) || index < 0 || index >= MAX_CHUNKS) {
-    throw new VaultError('TOO_LARGE', 'The file has more chunks than the format allows.');
+    throw new VaultError('TOO_LARGE', ['tooManyChunks']);
   }
   const n = new Uint8Array(prefix.length + 5);
   n.set(prefix);
@@ -58,7 +53,6 @@ export function chunkNonce(prefix: Bytes, index: number, last: boolean): Bytes {
   return n;
 }
 
-/** Count input bytes as they pass through. */
 async function* counted(src: ByteSource, onCount: (n: number) => void): AsyncGenerator<Uint8Array> {
   let n = 0;
   for await (const piece of iterate(src)) {
@@ -68,10 +62,6 @@ async function* counted(src: ByteSource, onCount: (n: number) => void): AsyncGen
   }
 }
 
-/**
- * Encrypt one plaintext stream into one .filehusk stream. The KDF has already
- * run (it lives in `ctx`); this only generates the per-file key.
- */
 export async function* encryptStream(
   ctx: KeyContext,
   opts: EncryptOptions,
@@ -83,17 +73,17 @@ export async function* encryptStream(
   const compression = opts.compression ?? Compression.None;
   const chunkLog2 = opts.chunkLog2 ?? CHUNK_LOG2_DEFAULT;
   if (cipher !== Cipher.Aes256Gcm && cipher !== Cipher.XChaCha20Poly1305) {
-    throw new VaultError('INVALID_OPTIONS', 'Unknown cipher.');
+    throw new VaultError('INVALID_OPTIONS', ['technical', 'Unknown cipher.']);
   }
   if (!Number.isInteger(chunkLog2) || chunkLog2 < CHUNK_LOG2_MIN || chunkLog2 > CHUNK_LOG2_MAX) {
-    throw new VaultError('INVALID_OPTIONS', 'Chunk size must be a power of two between 64 KiB and 4 MiB.');
+    throw new VaultError('INVALID_OPTIONS', ['technical', 'Chunk size must be a power of two between 64 KiB and 4 MiB.']);
   }
   let pathBytes: Bytes | undefined;
   if (mode === Mode.NamedFile) {
-    if (opts.path === undefined) throw new VaultError('INVALID_OPTIONS', 'Named-file mode needs a path.');
+    if (opts.path === undefined) throw new VaultError('INVALID_OPTIONS', ['technical', 'Named-file mode needs a path.']);
     pathBytes = encodeUtf8(validatePath(opts.path));
   } else if (opts.path !== undefined) {
-    throw new VaultError('INVALID_OPTIONS', 'A path is only stored in named-file mode.');
+    throw new VaultError('INVALID_OPTIONS', ['technical', 'A path is only stored in named-file mode.']);
   }
 
   const nn = nonceLength(cipher);
@@ -162,22 +152,20 @@ export async function* encryptStream(
   }
 }
 
-/** A vault whose header has been read and validated but not yet decrypted. */
 export interface OpenedVault {
   readonly header: Header;
   readonly headerBytes: Bytes;
   readonly reader: BufferedReader;
 }
 
-/** Read and validate the header. Does not touch any key material. */
 export async function readHeader(source: ByteSource): Promise<OpenedVault> {
   const reader = new BufferedReader(source);
-  const notVault = () => new VaultError('NOT_A_VAULT', 'This is not a Filehusk file (it is too short).');
+  const notVault = () => new VaultError('NOT_A_VAULT', ['notVaultShort']);
   try {
     const pre = await reader.readExact(PREAMBLE_LENGTH, notVault);
     const H = parsePreamble(pre);
     const rest = await reader.readExact(H - PREAMBLE_LENGTH, () =>
-      new VaultError('TRUNCATED', 'The file is truncated: its header is incomplete.'),
+      new VaultError('TRUNCATED', ['truncatedHeader']),
     );
     const headerBytes = new Uint8Array(H);
     headerBytes.set(pre);
@@ -189,7 +177,6 @@ export async function readHeader(source: ByteSource): Promise<OpenedVault> {
   }
 }
 
-/** Total sealed chunks for a vault of `fileSize` bytes, when the size is known. */
 export function expectedChunks(header: Header, headerLength: number, fileSize: number): number {
   const payload = fileSize - headerLength;
   const sealed = 2 ** header.chunkLog2 + TAG_LENGTH;
@@ -197,19 +184,16 @@ export function expectedChunks(header: Header, headerLength: number, fileSize: n
 }
 
 export interface DecryptHooks extends StreamHooks {
-  /** Size of the whole .filehusk file, if known; used for "chunk i of n" messages. */
   readonly fileSize?: number | undefined;
 }
 
 export interface UnlockedVault {
   readonly header: Header;
-  /** Decrypted relative path (NamedFile mode only). */
   readonly path: string | undefined;
   /** Authenticated plaintext, decompressed. Throws on the first bad chunk. */
   readonly plaintext: AsyncGenerator<Bytes, void, undefined>;
 }
 
-/** Unwrap the file key and return the plaintext stream. Fails fast on a wrong key. */
 export async function unlock(opened: OpenedVault, keys: KeyRing, hooks: DecryptHooks = {}): Promise<UnlockedVault> {
   const { header, headerBytes, reader } = opened;
   const cipher = header.cipher;
@@ -225,10 +209,7 @@ export async function unlock(opened: OpenedVault, keys: KeyRing, hooks: DecryptH
       kek.destroy();
     }
     if (!fileKey) {
-      throw new VaultError(
-        'WRONG_KEY_OR_HEADER_MODIFIED',
-        'Wrong passphrase or key file. If you are sure it is right, the file may have been modified.',
-      );
+      throw new VaultError('WRONG_KEY_OR_HEADER_MODIFIED', ['wrongKey']);
     }
     const fileBase = await importHkdfKey(fileKey);
     payloadKey = await deriveAead(fileBase, header.salt, LABEL_PAYLOAD, cipher);
@@ -245,16 +226,13 @@ export async function unlock(opened: OpenedVault, keys: KeyRing, hooks: DecryptH
         nameKey.destroy();
       }
       if (!name) {
-        throw new VaultError(
-          'WRONG_KEY_OR_HEADER_MODIFIED',
-          'The file header was modified: the stored file name failed authentication.',
-        );
+        throw new VaultError('WRONG_KEY_OR_HEADER_MODIFIED', ['nameModified']);
       }
       try {
         path = validatePath(decodeUtf8(name));
       } catch (e) {
         if (e instanceof VaultError) throw e;
-        throw new VaultError('UNSAFE_PATH', 'Refusing an unsafe path: the stored name is not valid UTF-8.');
+        throw new VaultError('UNSAFE_PATH', ['unsafePath', 'unicode']);
       }
     }
   } catch (e) {
@@ -287,18 +265,12 @@ async function* openChunks(
     for await (const block of blocks(reader.rest(), 2 ** header.chunkLog2 + TAG_LENGTH)) {
       checkAbort(hooks.signal);
       if (block.last && block.data.length < TAG_LENGTH) {
-        throw new VaultError(
-          'TRUNCATED',
-          index === 0
-            ? 'The file is truncated: it has a header but no encrypted data.'
-            : `The file is truncated: it ends partway through ${chunkLabel(detail(index))}.`,
-          detail(index),
-        );
+        throw new VaultError('TRUNCATED', index === 0 ? ['truncatedEmpty'] : ['truncatedIn', detail(index)], detail(index));
       }
       const pt = await key.open(chunkNonce(prefix, index, block.last), block.data, aad);
       if (!pt) throw await diagnose(key, prefix, index, block, aad, detail(index));
       if (block.last && pt.length === 0 && index > 0) {
-        throw new VaultError('NON_CANONICAL', 'The file is malformed: it ends with an empty chunk.', detail(index));
+        throw new VaultError('NON_CANONICAL', ['emptyLastChunk'], detail(index));
       }
       index++;
       hooks.onProgress?.(reader.consumed);
@@ -323,12 +295,8 @@ async function diagnose(
   if (alt) {
     zeroize(alt);
     return block.last
-      ? new VaultError('TRUNCATED', `The file is truncated: it ends after ${chunkLabel(d)}, before the final chunk.`, d)
-      : new VaultError('TRAILING_DATA', `The file has extra data appended after its final chunk (${chunkLabel(d)}).`, d);
+      ? new VaultError('TRUNCATED', ['truncatedAfter', d], d)
+      : new VaultError('TRAILING_DATA', ['trailingData', d], d);
   }
-  return new VaultError(
-    'CHUNK_AUTH_FAILED',
-    `The file was modified, truncated or has data appended (${chunkLabel(d)} failed authentication).`,
-    d,
-  );
+  return new VaultError('CHUNK_AUTH_FAILED', ['chunkFailed', d], d);
 }

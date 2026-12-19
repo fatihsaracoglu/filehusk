@@ -1,7 +1,7 @@
-/**
- * Every failure the core can report. The `code` is stable and is what the UI
- * keys messages on; `message` is a specific, human-readable default.
- */
+import { type ChunkErrorDetail, ERROR_TEXT, type ErrorText, renderError } from './error-text';
+
+export type { ChunkErrorDetail, ErrorText };
+
 export type ErrorCode =
   | 'NOT_A_VAULT'
   | 'UNSUPPORTED_VERSION'
@@ -23,21 +23,17 @@ export type ErrorCode =
   | 'CANCELLED'
   | 'INTERNAL';
 
-export interface ChunkErrorDetail {
-  /** Zero-based index of the chunk that failed. */
-  readonly chunk: number;
-  /** Total chunk count, when the input size is known. */
-  readonly total?: number;
-}
-
 export class VaultError extends Error {
   readonly code: ErrorCode;
+  /** What to show, in any language; `message` is the English version. */
+  readonly text: ErrorText;
   readonly detail: ChunkErrorDetail | undefined;
 
-  constructor(code: ErrorCode, message: string, detail?: ChunkErrorDetail) {
-    super(message);
+  constructor(code: ErrorCode, text: ErrorText, detail?: ChunkErrorDetail) {
+    super(renderError(ERROR_TEXT, text));
     this.name = 'VaultError';
     this.code = code;
+    this.text = text;
     this.detail = detail;
   }
 }
@@ -46,17 +42,12 @@ export function isVaultError(e: unknown, code?: ErrorCode): e is VaultError {
   return e instanceof VaultError && (code === undefined || e.code === code);
 }
 
-export function chunkLabel(d: ChunkErrorDetail): string {
-  const n = d.chunk + 1;
-  return d.total === undefined ? `chunk ${n}` : `chunk ${n} of ${d.total}`;
-}
-
 /** Wrap unknown errors so nothing raw (possibly containing data) crosses the worker boundary. */
 export function toVaultError(e: unknown): VaultError {
   if (e instanceof VaultError) return e;
   if (e instanceof DOMException && e.name === 'AbortError') {
-    return new VaultError('CANCELLED', 'The job was cancelled.');
+    return new VaultError('CANCELLED', ['cancelled']);
   }
   const name = e instanceof Error ? e.name : typeof e;
-  return new VaultError('INTERNAL', `Unexpected internal error (${name}).`);
+  return new VaultError('INTERNAL', ['unexpected', name]);
 }

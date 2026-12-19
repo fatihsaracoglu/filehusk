@@ -9,11 +9,9 @@ import type { FileWriter } from './sink';
 
 export interface ServiceWorkerEndpoint {
   postMessage(message: unknown, transfer: Transferable[]): void;
-  /** The registration scope, e.g. https://example.org/filehusk/ */
   readonly scope: string;
 }
 
-/** Starts the browser download for `url`; returns a cleanup function. */
 export type DownloadTrigger = (url: string) => () => void;
 
 export const iframeTrigger: DownloadTrigger = (url) => {
@@ -28,7 +26,6 @@ export const iframeTrigger: DownloadTrigger = (url) => {
 export interface StreamDownloadOptions {
   readonly size?: number | undefined;
   readonly trigger?: DownloadTrigger;
-  /** How long to wait for the browser to start pulling before giving up. */
   readonly startTimeoutMs?: number;
 }
 
@@ -72,7 +69,7 @@ export async function openStreamDownload(
         onDone?.();
         break;
       case 'cancelled':
-        failure = new VaultError('CANCELLED', 'The download was cancelled in the browser.');
+        failure = new VaultError('CANCELLED', ['downloadCancelled']);
         wakeAll();
         onDone?.();
         break;
@@ -81,7 +78,7 @@ export async function openStreamDownload(
 
   const ready = new Promise<void>((resolve, reject) => {
     onReady = resolve;
-    setTimeout(() => reject(new VaultError('INTERNAL', 'The download helper did not respond.')), 5000);
+    setTimeout(() => reject(new VaultError('INTERNAL', ['downloadHelper'])), 5000);
   });
   sw.postMessage({ type: 'filehusk-download', id, filename, size: opts.size } satisfies RegisterMessage, [port2]);
   await ready;
@@ -104,7 +101,7 @@ export async function openStreamDownload(
         if (!started) {
           setTimeout(() => {
             if (!started && !failure) {
-              failure = new VaultError('INTERNAL', 'The browser did not start the download.');
+              failure = new VaultError('INTERNAL', ['downloadNotStarted']);
               reject(failure);
             }
           }, startTimeout);

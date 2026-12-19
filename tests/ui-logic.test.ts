@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Cipher, Kdf } from '../src/core/constants';
+import { VaultError } from '../src/core/errors';
 import type { HeaderSummary } from '../src/core/header';
 import { addPicked, emptySelection, type Selection } from '../src/io/selection';
 import { EFF_WORDS, generatePassphrase, parseWordlist, uniformIndex } from '../src/ui/diceware';
@@ -57,7 +58,7 @@ describe('diceware', () => {
   });
   it('uniformIndex rejects the biased tail', () => {
     const limit = Math.floor(2 ** 32 / 7776) * 7776;
-    const seq = [limit, limit + 5, 7777]; // first two are in the biased tail
+    const seq = [limit, limit + 5, 7777];
     let i = 0;
     const fill = (b: Uint32Array<ArrayBuffer>) => ((b[0] = seq[i++]!), b);
     expect(uniformIndex(7776, fill)).toBe(1);
@@ -163,7 +164,7 @@ describe('planDecrypt', () => {
     summary: {
       mode: 'file',
       cipher: 'AES-256-GCM',
-      kdf: 'none',
+      kdf: { kdf: Kdf.None, p1: 0, p2: 0, p3: 0 },
       needsPassphrase: false,
       needsKeyFile: false,
       needsRawKey: false,
@@ -194,7 +195,7 @@ describe('planDecrypt', () => {
     expect(planDecrypt(s, EMPTY_SECRETS, new Map(), 'filesystem').problems[0]?.message).toMatch(/Reading/);
     const info = new Map<Blob, VaultInfo>([
       [a!.file, summary({})],
-      [b!.file, { state: 'error', code: 'NOT_A_VAULT', message: 'This is not a Filehusk file.' }],
+      [b!.file, { state: 'error', error: new VaultError('NOT_A_VAULT', ['notVault']) }],
     ]);
     expect(planDecrypt(s, EMPTY_SECRETS, info, 'filesystem').problems[0]?.message).toBe('b.txt can’t be decrypted. Remove it to continue.');
   });

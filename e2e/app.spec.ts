@@ -12,7 +12,6 @@ test('loads with zero network: same-origin requests only, strict CSP, no violati
   const csp = res!.headers()['content-security-policy'] ?? '';
   for (const d of ["connect-src 'none'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "default-src 'self'"]) expect(csp).toContain(d);
   expect(await page.locator('meta[http-equiv="Content-Security-Policy"]').count()).toBe(1);
-  // Exercise the lazy chunks: strength meter dictionaries and the word list.
   await page.locator('#pass').fill('a passphrase to rate');
   await expect(page.locator('.meter-text')).not.toContainText('Checking');
   await page.getByRole('button', { name: 'Generate' }).click();
@@ -27,7 +26,6 @@ test('archive: encrypt and decrypt round trip, and the reference decryptor agree
   await page.locator('#pass').fill(PASS);
   await page.locator('#confirm').fill(PASS);
 
-  // Encrypt
   let vaultPath: string;
   if (tier === 'filesystem') {
     await clearOpfsOut(page);
@@ -45,7 +43,6 @@ test('archive: encrypt and decrypt round trip, and the reference decryptor agree
   expect(basename(vaultPath)).toMatch(/\.filehusk$/);
   const vault = readFileSync(vaultPath);
   expect(vault.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x43, 0x46, 0x52, 0x0d, 0x0a, 0x1a, 0x0a]));
-  // No plaintext in the ciphertext.
   expect(vault.includes(Buffer.from('nothing secret here'))).toBe(false);
 
   // An independent implementation (Node's OpenSSL, written from FORMAT.md) decrypts it.
@@ -55,7 +52,6 @@ test('archive: encrypt and decrypt round trip, and the reference decryptor agree
   const ref = untar(readFileSync(refTar));
   for (const f of inputs) expect(sha256([...ref].find(([p]) => p.endsWith(f.name))![1])).toBe(sha256(f.bytes));
 
-  // Decrypt through the UI (fresh page: nothing carried over).
   await page.goto('./');
   await addVaults(page, [vaultPath]);
   await page.locator('#pass').fill(PASS);
@@ -65,7 +61,6 @@ test('archive: encrypt and decrypt round trip, and the reference decryptor agree
     await runCollecting(page, 'Decrypt', 0);
     restored = new Map(Object.entries(await readOpfsOut(page)).map(([p, b]) => [p, new Uint8Array(b)]));
   } else {
-    // Without a folder to write into, an archive downloads as one .tar.
     const [d] = await runCollecting(page, 'Decrypt', 1);
     const saved = await saveDownload(d!, join(work, 'dec'));
     expect(saved.name).toMatch(/\.tar$/);
@@ -105,7 +100,6 @@ test('one per file with hidden names: names come back on decrypt', async ({ app:
     for (const [i, d] of ds.entries()) vaults.push((await saveDownload(d, join(work, `enc${i}`))).path);
   }
   expect(vaults).toHaveLength(inputs.length);
-  // Hidden names: no original name appears in an output name.
   for (const v of vaults) for (const f of inputs) expect(basename(v)).not.toContain(f.name.replace(/\..*$/, ''));
 
   await page.goto('./');
@@ -128,7 +122,6 @@ test('one per file with hidden names: names come back on decrypt', async ({ app:
 });
 
 test('fails closed: wrong passphrase, a damaged first chunk and a damaged last chunk', async ({ app: page, tier, work }) => {
-  // The vector has three 64 KiB chunks.
   const original = readFileSync(VECTOR);
   const damage = (at: number, name: string) => {
     const b = Buffer.from(original);
@@ -215,7 +208,6 @@ test('motion: the sheet slides out and returns focus; reduced motion turns every
   await page.getByRole('heading', { name: 'Files to encrypt' }).waitFor();
   const named = await page.evaluate(() => [...document.querySelectorAll('*')].map((e) => getComputedStyle(e).animationName).filter((n) => n !== 'none'));
   expect(named).toEqual([]);
-  // The sheet doesn't wait for a slide that isn't shown.
   await opener.click();
   await page.keyboard.press('Escape');
   expect(await sheet.count()).toBe(0);
@@ -249,4 +241,39 @@ test('without JavaScript, the page still says what it is', async ({ browser, bas
 test('the description is gone once the app has started', async ({ app: page }) => {
   await expect(page.locator('.about')).toHaveCount(0);
   await expect(page.locator('main')).toHaveCount(1);
+});
+
+test('language: switches in place, is remembered, and follows the browser by default', async ({ app: page, browser, baseURL, work }) => {
+  await addFiles(page, makeInputs(join(work, 'in'), 1000).map((f) => f.path));
+  await page.locator('#pass').fill(PASS);
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('tr');
+  await expect(page.getByRole('heading', { name: 'Şifrelenecek dosyalar' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
+  await expect(page).toHaveTitle(/şifreleyin/);
+  await expect(page.locator('.row.file')).toHaveCount(3);
+  await expect(page.locator('#pass')).toHaveValue(PASS);
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Şifrelenecek dosyalar' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Dil' }).selectOption('en');
+  await expect(page.getByRole('heading', { name: 'Files to encrypt' })).toBeVisible();
+
+  const ctx = await browser.newContext({ locale: 'tr-TR' });
+  const turkish = await ctx.newPage();
+  await turkish.goto(baseURL!);
+  await expect(turkish.getByRole('heading', { name: 'Şifrelenecek dosyalar' })).toBeVisible();
+  await ctx.close();
+});
+
+test('language: a failed job and its history are translated, also after the fact', async ({ app: page, tier }) => {
+  await addVaults(page, [VECTOR]);
+  await page.locator('#pass').fill('not the passphrase');
+  if (tier === 'filesystem') await clearOpfsOut(page);
+  await runCollecting(page, 'Decrypt', 0);
+  const record = page.locator('.record').first();
+  await expect(record).toContainText('Wrong passphrase or key file');
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('tr');
+  await expect(record).toContainText('Parola veya anahtar dosyası yanlış');
+  await expect(record).toContainText('Başarısız');
+  await expect(record).not.toContainText(/passphrase|failed/i);
 });

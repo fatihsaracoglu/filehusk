@@ -1,4 +1,3 @@
-/** Minimal ustar/pax reader for checking decrypted archives in tests. */
 export function untar(buf: Uint8Array): Map<string, Uint8Array> {
   const out = new Map<string, Uint8Array>();
   const td = new TextDecoder();

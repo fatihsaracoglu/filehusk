@@ -25,7 +25,6 @@ export const Compression = { None: 0, DeflateRaw: 1 } as const;
 export type Compression = (typeof Compression)[keyof typeof Compression];
 
 export const KeySource = { Passphrase: 0x01, KeyFile: 0x02, RawKey: 0x04 } as const;
-/** The only valid key_sources values. */
 export const VALID_KEY_SOURCES: readonly number[] = [0x01, 0x02, 0x03, 0x04];
 
 export const ExtType = { EncryptedName: 1 } as const;
@@ -42,7 +41,6 @@ export function nonceLength(cipher: Cipher): number {
   return cipher === Cipher.Aes256Gcm ? 12 : 24;
 }
 
-/** Fixed header size F = 91 + 2·Nn. */
 export function fixedHeaderLength(cipher: Cipher): number {
   return 91 + 2 * nonceLength(cipher);
 }

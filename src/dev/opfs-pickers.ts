@@ -1,11 +1,6 @@
 /**
- * Development only (loaded from main.tsx when the URL has ?opfs, and stripped
- * from production builds): stand-in pickers backed by the origin-private file
- * system, so the whole UI can be driven by automation without native dialogs
- * or real downloads.
- *
- * - Folder picker, read mode: the first folder inside `filehusk-ui-input/`.
- * - Folder picker, readwrite mode, and save picker: `filehusk-ui-test/`.
+ * Development only (?opfs in the URL; stripped from production builds): pickers
+ * backed by the origin-private file system, so the UI can be automated.
  */
 export const OPFS_TEST_DIR = 'filehusk-ui-test';
 export const OPFS_INPUT_DIR = 'filehusk-ui-input';

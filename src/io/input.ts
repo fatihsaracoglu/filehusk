@@ -1,8 +1,3 @@
-/**
- * Getting files in: drag and drop, native pickers where they exist, and
- * <input type="file"> fallbacks everywhere else. Every path produced here is
- * relative and '/'-separated; validation happens in the selection model.
- */
 import { hasMagic } from '../core/header';
 
 export interface PickedFile {
@@ -12,7 +7,6 @@ export interface PickedFile {
 
 export interface Picked {
   readonly files: readonly PickedFile[];
-  /** Folders that contain nothing at all (only some sources can report these). */
   readonly emptyDirs: readonly string[];
 }
 
@@ -21,8 +15,6 @@ const EMPTY: Picked = { files: [], emptyDirs: [] };
 function isAbort(e: unknown): boolean {
   return e instanceof DOMException && e.name === 'AbortError';
 }
-
-// ---------- drag and drop ----------
 
 /**
  * Must be called synchronously inside the `drop` handler: DataTransferItems
@@ -80,8 +72,6 @@ async function walkEntry(e: FileSystemEntry, out: PickedFile[], emptyDirs: strin
   }
 }
 
-// ---------- native pickers (Chromium) ----------
-
 interface OpenFilePickerWindow {
   showOpenFilePicker(opts?: { multiple?: boolean; id?: string }): Promise<FileSystemFileHandle[]>;
   showDirectoryPicker(opts?: { mode?: 'read' | 'readwrite'; id?: string }): Promise<FileSystemDirectoryHandle>;
@@ -99,8 +89,6 @@ async function walkHandle(dir: FileSystemDirectoryHandle, prefix: string, out: P
   }
   if (!any) emptyDirs.push(prefix);
 }
-
-// ---------- <input type=file> fallback ----------
 
 function viaInput(directory: boolean, multiple: boolean): Promise<File[] | null> {
   return new Promise((resolve) => {
@@ -120,9 +108,6 @@ function viaInput(directory: boolean, multiple: boolean): Promise<File[] | null>
   });
 }
 
-// ---------- public API: call these directly from a click handler ----------
-
-/** Choose one or more files. Resolves null if the user cancels. */
 export async function pickFiles(multiple = true): Promise<Picked | null> {
   const win = w();
   if (typeof win.showOpenFilePicker === 'function') {
@@ -139,7 +124,6 @@ export async function pickFiles(multiple = true): Promise<Picked | null> {
   return files ? { files: files.map((file) => ({ path: file.name, file })), emptyDirs: [] } : null;
 }
 
-/** Choose a folder. Resolves null if the user cancels. */
 export async function pickFolder(): Promise<Picked | null> {
   const win = w();
   if (typeof win.showDirectoryPicker === 'function') {
@@ -148,7 +132,6 @@ export async function pickFolder(): Promise<Picked | null> {
       const out: PickedFile[] = [];
       const emptyDirs: string[] = [];
       await walkHandle(root, root.name, out, emptyDirs);
-      // The chosen folder itself being empty is still worth keeping.
       return { files: out, emptyDirs };
     } catch (e) {
       if (isAbort(e)) return null;
@@ -161,13 +144,11 @@ export async function pickFolder(): Promise<Picked | null> {
   return { files: files.map((file) => ({ path: file.webkitRelativePath || file.name, file })), emptyDirs: [] };
 }
 
-/** Choose a key file (any file). */
 export async function pickKeyFile(): Promise<File | null> {
   const picked = await pickFiles(false);
   return picked?.files[0]?.file ?? null;
 }
 
-/** True if the file starts with the Filehusk magic bytes. Reads 8 bytes. */
 export async function isVault(file: Blob): Promise<boolean> {
   if (file.size < 14) return false;
   return hasMagic(new Uint8Array(await file.slice(0, 8).arrayBuffer()));

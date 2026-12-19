@@ -111,7 +111,7 @@ describe('credentials', () => {
     await decryptBytes(vaults[1]!, {}, ring);
     await decryptBytes(vaults[2]!, {}, ring);
     const rest = performance.now() - t1;
-    expect(rest).toBeLessThan(first); // the 2nd and 3rd skip the KDF
+    expect(rest).toBeLessThan(first);
   });
 });
 

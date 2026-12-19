@@ -47,7 +47,6 @@ export function uniformIndex(n: number, fill: FillRandom = systemFill): number {
 export interface GeneratedPassphrase {
   readonly phrase: string;
   readonly words: number;
-  /** Exact entropy: words × log2(list size). */
   readonly bits: number;
 }
 

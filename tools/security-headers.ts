@@ -10,7 +10,7 @@ export const CSP_DIRECTIVES = [
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self'",
   "img-src 'self'",
-  "font-src 'self'", // the bundled Inter font
+  "font-src 'self'",
   "connect-src 'none'",
   "object-src 'none'",
   "base-uri 'none'",
@@ -23,7 +23,6 @@ export const CSP_DIRECTIVES = [
 /** For <meta>: frame-ancestors is ignored there, so it is left out. */
 export const CSP_META = CSP_DIRECTIVES.join('; ');
 
-/** As a header, with clickjacking protection. */
 export const CSP_HEADER = [...CSP_DIRECTIVES, "frame-ancestors 'none'"].join('; ');
 
 /**
@@ -41,7 +40,6 @@ const COMMON: Record<string, string> = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=()',
 };
 
-/** Headers for a request path relative to the site root, e.g. "/", "/assets/x.js", "/sw.js". */
 export function headersFor(path: string): Record<string, string> {
   const p = path.split('?')[0]!;
   if (p.endsWith('/sw.js')) return { ...COMMON, 'Content-Security-Policy': SW_CSP_HEADER, 'Cache-Control': 'no-cache' };
@@ -51,7 +49,6 @@ export function headersFor(path: string): Record<string, string> {
   return h;
 }
 
-/** `_headers` for Netlify and Cloudflare Pages. Each path matches exactly one rule, so no header is merged. */
 export function headersFile(): string {
   const block = (pattern: string, sample: string) =>
     `${pattern}\n${Object.entries(headersFor(sample))

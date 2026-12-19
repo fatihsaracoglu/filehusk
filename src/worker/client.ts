@@ -6,9 +6,7 @@ export type ClientEvent =
   | { readonly t: 'unit-failed'; readonly unit: number; readonly error: VaultError };
 
 export interface JobHandle {
-  /** Pull events one by one; the worker only produces the next on demand. */
   readonly events: AsyncIterable<ClientEvent>;
-  /** Stop immediately (terminates the worker, even mid-KDF). */
   cancel(): void;
 }
 
@@ -17,7 +15,7 @@ export interface Endpoint extends PortLike {
 }
 
 function revive(e: SerializedError): VaultError {
-  return new VaultError(e.code, e.message, e.detail);
+  return new VaultError(e.code, e.text, e.detail);
 }
 
 /** Collect the transferable buffers in a request (secrets are moved, not copied). */
@@ -57,14 +55,14 @@ export function startJob(job: JobRequest, endpoint: Endpoint, onProgress?: (done
   async function* events(): AsyncGenerator<ClientEvent> {
     try {
       for (;;) {
-        if (cancelled) throw new VaultError('CANCELLED', 'The job was cancelled.');
+        if (cancelled) throw new VaultError('CANCELLED', ['cancelled']);
         const m = await new Promise<FromWorker | null>((resolve) => {
           waiting = resolve;
           cancelWake = () => resolve(null);
           endpoint.postMessage({ type: 'pull' } satisfies ToWorker, []);
         });
         cancelWake = null;
-        if (m === null) throw new VaultError('CANCELLED', 'The job was cancelled.');
+        if (m === null) throw new VaultError('CANCELLED', ['cancelled']);
         if (m.type === 'end') return;
         if (m.type === 'fatal') throw revive(m.error);
         if (m.type === 'event') {
@@ -87,7 +85,6 @@ export function startJob(job: JobRequest, endpoint: Endpoint, onProgress?: (done
   };
 }
 
-/** Browser entry: one fresh module worker per job. */
 export function startWorkerJob(job: JobRequest, onProgress?: (done: number, total: number) => void): JobHandle {
   const worker = new Worker(new URL('./crypto.worker.ts', import.meta.url), { type: 'module', name: 'filehusk-crypto' });
   return startJob(job, worker as unknown as Endpoint, onProgress);

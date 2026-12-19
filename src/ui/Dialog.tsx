@@ -1,21 +1,18 @@
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { msg } from '../i18n';
 import { AlertIcon, CloseIcon } from './icons';
 import { reducedMotion, SHEET_OUT_MS } from './motion';
 
 interface Props {
   readonly title: string;
   readonly children: ReactNode;
-  /** The buttons. A function gets `close`, which lets a sheet slide out before it is dismissed. */
   readonly actions: ReactNode | ((close: () => void) => ReactNode);
-  /** Called on Esc or when the dialog is closed any other way. */
   readonly onDismiss: () => void;
   readonly tone?: 'default' | 'warn';
   readonly wide?: boolean;
-  /** A sheet is docked to the right edge, with a scrolling body. */
   readonly sheet?: boolean;
 }
 
-/** A native modal <dialog>: the browser traps focus and handles Esc. */
 export function Dialog({ title, children, actions, onDismiss, tone = 'default', wide = false, sheet = false }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -56,7 +53,7 @@ export function Dialog({ title, children, actions, onDismiss, tone = 'default', 
           {title}
         </h2>
         {sheet && (
-          <button type="button" className="icon-btn" aria-label="Close" title="Close (Esc)" onClick={close}>
+          <button type="button" className="icon-btn" aria-label={msg.close} title={msg.dialogs.closeEsc} onClick={close}>
             <CloseIcon />
           </button>
         )}

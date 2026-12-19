@@ -16,7 +16,6 @@ export interface InputFile {
   bytes: Buffer;
 }
 
-/** Write some test files: an empty file, a small text file, and a few MB of random bytes (several chunks). */
 export function makeInputs(dir: string, big = 3 * 1024 * 1024 + 12_345): InputFile[] {
   mkdirSync(dir, { recursive: true });
   const files: [string, Buffer][] = [
@@ -32,13 +31,9 @@ export function makeInputs(dir: string, big = 3 * 1024 * 1024 + 12_345): InputFi
 }
 
 /**
- * Chromium "filesystem" project: stand in the native pickers with the
- * origin-private file system. The test-only script below is injected by
- * Playwright; nothing like it ships in the build.
- *  - showOpenFilePicker is removed, so "Add files" uses <input type=file>
- *    (which Playwright can fill).
- *  - showDirectoryPicker (readwrite) and showSaveFilePicker write into OPFS `e2e-out/`.
- * Chromium "download" project: all three are removed.
+ * Playwright can't drive native pickers. For the "chromium" project they write
+ * to the origin-private file system; "chromium-download" removes them all.
+ * Injected by the tests only; nothing like it ships in the build.
  */
 async function installPickers(page: Page, tier: string) {
   if (tier === 'filesystem') {
@@ -65,7 +60,6 @@ async function installPickers(page: Page, tier: string) {
   }
 }
 
-/** Record CSP violations and every request that leaves the app's origin. */
 async function watchNetwork(page: Page, origin: string) {
   const offOrigin: string[] = [];
   page.on('request', (r) => {
@@ -114,21 +108,18 @@ export const test = base.extend<{
   },
 });
 
-/** Add files through "Add files" and the browser's file chooser. */
 export async function addFiles(page: Page, paths: string[]) {
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Add files' }).first().click();
   await (await chooser).setFiles(paths);
 }
 
-/** Add .filehusk files and wait for the switch to Decrypt (which clears the key fields). */
 export async function addVaults(page: Page, paths: string[]) {
   await addFiles(page, paths);
   await page.getByRole('heading', { name: 'Unlock' }).waitFor();
   await expect(page.getByText('Reading header…')).toHaveCount(0);
 }
 
-/** Click the main action and collect downloads until the job's result appears. */
 export async function runCollecting(page: Page, button: 'Encrypt' | 'Decrypt' | 'Verify only', expectDownloads: number): Promise<Download[]> {
   const downloads: Download[] = [];
   const onDownload = (d: Download) => downloads.push(d);
@@ -150,7 +141,6 @@ export async function saveDownload(d: Download, dir: string): Promise<{ name: st
   return { name, path, bytes: readFileSync(path) };
 }
 
-/** Read every file under OPFS `e2e-out/` as { relative path: base64 }. */
 export async function readOpfsOut(page: Page): Promise<Record<string, Buffer>> {
   const raw = await page.evaluate(async () => {
     const out: Record<string, string> = {};

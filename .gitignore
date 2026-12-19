@@ -10,7 +10,6 @@ playwright-report/
 .DS_Store
 Thumbs.db
 
-# Local editor and assistant settings
 .claude/
 .vscode/
 .idea/

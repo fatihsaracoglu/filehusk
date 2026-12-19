@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Kdf } from '../core/constants';
 import { VaultError } from '../core/errors';
+import { errorText, type Language, language as currentLanguage, LANGUAGES, msg, rememberLanguage, setLanguage } from '../i18n';
 import { type Capabilities, detectCapabilities } from '../io/capabilities';
 import { captureDrop, isVault, type Picked, pickFiles, pickFolder, pickKeyFile } from '../io/input';
 import { addPicked, emptySelection, removePath, type Selection, totals } from '../io/selection';
@@ -10,8 +11,8 @@ import { type ClientEvent, startWorkerJob } from '../worker/client';
 import { generatePassphrase, type GeneratedPassphrase, loadWordlist } from './diceware';
 import { Dialog } from './Dialog';
 import { FilePanel, type Notice } from './FilePanel';
-import { CheckIcon, HelpIcon, Mark, MonitorIcon, MoonIcon, SunIcon } from './icons';
-import { formatBytes, formatDuration, int, plural } from './format';
+import { CheckIcon, GlobeIcon, HelpIcon, Mark, MonitorIcon, MoonIcon, SunIcon } from './icons';
+import { formatBytes, formatDecimal } from './format';
 import { errorLookup, KeyPanel, UnlockPanel } from './KeyPanel';
 import { crossFade } from './motion';
 import { AdvancedPanel, AdvancedRow, DecryptOutputPanel, OutputPanel } from './OutputPanel';
@@ -30,16 +31,16 @@ import {
   type VaultInfo,
 } from './plan';
 import { encodeKey } from './rawkey';
-import { type JobRecord, type ResultRow, Results } from './Results';
+import { describeJob, type FinishedJob, succeeded } from './record';
+import { Results } from './Results';
 import { buildDecrypt, buildEncrypt, openSink, type RunKind } from './run';
-import { type JobView, type Outcome, RunStrip } from './RunStrip';
+import { type JobView, RunStrip } from './RunStrip';
 import { ACCEPTABLE_SCORE, rate, type Strength } from './strength';
 import { segStyle } from './Step';
-import { applyTheme, nextTheme, readTheme, type ThemePref, themeLabel } from './theme';
+import { applyTheme, nextTheme, readTheme, type ThemePref } from './theme';
 
 type Mode = 'encrypt' | 'decrypt';
 
-/** Secrets are dropped after this long without any keyboard or pointer input. */
 const IDLE_CLEAR_MS = 5 * 60_000;
 
 type DialogState =
@@ -60,11 +61,10 @@ const FIELD_TARGET: Record<Field, string> = {
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
 
-const clock = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-
 export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swReady: Promise<boolean> }) {
   const [caps, setCaps] = useState(initialCaps);
   const [theme, setTheme] = useState<ThemePref>(readTheme);
+  const [language, setLanguageState] = useState<Language>(currentLanguage);
   const [mode, setMode] = useState<Mode>('encrypt');
   const [selection, setSelection] = useState<Selection>(emptySelection);
   const [info, setInfo] = useState<ReadonlyMap<Blob, VaultInfo>>(new Map());
@@ -75,18 +75,18 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
   const [secrets, setSecrets] = useState<Secrets>(EMPTY_SECRETS);
   const [generated, setGenerated] = useState<GeneratedPassphrase | null>(null);
   const [strength, setStrength] = useState<Strength | null>(null);
-  const [cleared, setCleared] = useState<string | null>(null);
+  const [cleared, setCleared] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [calibrating, setCalibrating] = useState(false);
-  const [calibration, setCalibration] = useState<string | null>(null);
+  const [calibration, setCalibration] = useState<{ ms: number } | { error: unknown } | null>(null);
   const [job, setJob] = useState<JobView | null>(null);
   const cancelRef = useRef<(() => void) | null>(null);
-  const [history, setHistory] = useState<readonly JobRecord[]>([]);
+  const [history, setHistory] = useState<readonly FinishedJob[]>([]);
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [announce, setAnnounce] = useState('');
   const [dragActive, setDragActive] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [outcome, setOutcome] = useState<FinishedJob | null>(null);
   const busy = job !== null;
 
   const [updateReady, setUpdateReady] = useState(false);
@@ -100,14 +100,11 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
 
   useEffect(() => applyTheme(theme), [theme]);
 
-  // The last result stays in the action card until the files or the mode change, or a new job starts.
   useEffect(() => setOutcome(null), [selection, mode]);
-
-  // ---------- plan ----------
 
   const plan = useMemo(
     () => (mode === 'encrypt' ? planEncrypt(selection, settings, secrets, caps.tier) : planDecrypt(selection, secrets, info, caps.tier)),
-    [mode, selection, settings, secrets, info, caps.tier],
+    [mode, selection, settings, secrets, info, caps.tier, language],
   );
   const errorFor = errorLookup(plan.problems, attempted);
   const needs = useMemo(() => needsOf(selection, info), [selection, info]);
@@ -115,8 +112,6 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
   const filesDone = !has('files');
   const keyDone = filesDone && !has('passphrase', 'confirm', 'keyFile', 'rawKey');
   const saveDone = keyDone && !has('archiveName', 'kdf');
-
-  // ---------- passphrase strength (debounced; dictionaries load on first use) ----------
 
   useEffect(() => {
     const pw = secrets.passphrase;
@@ -134,8 +129,6 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
     };
   }, [secrets.passphrase, mode, generated]);
 
-  // ---------- header inspection in Decrypt mode ----------
-
   useEffect(() => {
     if (mode !== 'decrypt') return;
     const todo = [...selection.files.values()].filter((f) => !infoRef.current.has(f.file));
@@ -151,7 +144,7 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
           const f = todo[unit];
           if (!f) continue;
           if (e.t === 'header') setInfo((m) => new Map(m).set(f.file, { state: 'ok', summary: e.summary }));
-          if (e.t === 'unit-failed') setInfo((m) => new Map(m).set(f.file, { state: 'error', code: e.error.code, message: e.error.message }));
+          if (e.t === 'unit-failed') setInfo((m) => new Map(m).set(f.file, { state: 'error', error: e.error }));
         }
       } catch {
         /* cancelled because the selection changed */
@@ -163,13 +156,11 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
     };
   }, [mode, selection]);
 
-  // ---------- secrets hygiene ----------
-
-  const clearSecrets = useCallback((why: string | null) => {
+  const clearSecrets = useCallback((idle: boolean) => {
     setSecrets(EMPTY_SECRETS);
     setGenerated(null);
     setStrength(null);
-    setCleared(why);
+    setCleared(idle);
   }, []);
 
   const hasSecrets = secrets.passphrase !== '' || secrets.confirm !== '' || secrets.keyFile !== null || secrets.rawKey !== '';
@@ -177,7 +168,7 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
     if (!hasSecrets || busy) return;
     let timer = setTimeout(fire, IDLE_CLEAR_MS);
     function fire() {
-      clearSecrets('Your passphrase and keys were cleared after 5 minutes without activity.');
+      clearSecrets(true);
     }
     const bump = () => {
       clearTimeout(timer);
@@ -193,11 +184,9 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
   }, [hasSecrets, busy, clearSecrets]);
 
   const updateSecrets = (s: Partial<Secrets>) => {
-    setCleared(null);
+    setCleared(false);
     setSecrets((cur) => ({ ...cur, ...s }));
   };
-
-  // ---------- adding files ----------
 
   // Refs so that several quick adds in a row build on each other before React re-renders.
   const selRef = useRef(selection);
@@ -215,17 +204,15 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
 
     const out: Notice[] = [];
     if (r.rejected.length) {
-      const first = r.rejected[0]!;
+      const { path, reason } = r.rejected[0]!;
+      const count = r.rejected.length;
       out.push({
         tone: 'warn',
-        text:
-          r.rejected.length === 1
-            ? `Skipped ${first.path}: ${first.reason}`
-            : `Skipped ${plural(r.rejected.length, 'item')}; for example ${first.path}: ${first.reason}`,
+        text: () => (count === 1 ? msg.notices.skippedOne(path, errorText(reason)) : msg.notices.skippedMany(count, path, errorText(reason))),
       });
     }
-    if (r.duplicates) out.push({ tone: 'info', text: `${plural(r.duplicates, 'file was', 'files were')} already in the list.` });
-    if (viaFolderInput) out.push({ tone: 'info', text: 'This browser can’t see empty folders, so any are left out.' });
+    if (r.duplicates) out.push({ tone: 'info', text: () => msg.notices.duplicates(r.duplicates) });
+    if (viaFolderInput) out.push({ tone: 'info', text: () => msg.notices.emptyFolders });
 
     const flags = await Promise.all(picked.files.map((f) => isVault(f.file).catch(() => false)));
     const vaults = flags.filter(Boolean).length;
@@ -235,9 +222,9 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
       setMode('decrypt');
       out.push({
         tone: 'info',
-        text: n === 1 ? 'This is a Filehusk file, so Filehusk switched to Decrypt.' : 'These are Filehusk files, so Filehusk switched to Decrypt.',
+        text: () => msg.notices.switchedToDecrypt(n),
         action: {
-          label: n === 1 ? 'Encrypt it again instead' : 'Encrypt them again instead',
+          label: () => msg.notices.encryptInstead(n),
           run: () => {
             setMode('encrypt');
             setNotices([]);
@@ -246,15 +233,15 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
       });
     } else if (m === 'decrypt' && n > 0 && vaults === 0 && wasEmpty) {
       setMode('encrypt');
-      out.push({ tone: 'info', text: n === 1 ? 'This isn’t a Filehusk file, so Filehusk switched to Encrypt.' : 'These aren’t Filehusk files, so Filehusk switched to Encrypt.' });
+      out.push({ tone: 'info', text: () => msg.notices.switchedToEncrypt(n) });
     } else if (m === 'encrypt' && vaults > 0) {
-      out.push({ tone: 'warn', text: `${plural(vaults, 'file is', 'files are')} already encrypted with Filehusk. Encrypting again works, but is rarely what you want.` });
+      out.push({ tone: 'warn', text: () => msg.notices.alreadyEncrypted(vaults) });
     }
     setNotices(out);
   }, []);
 
   const reportPickError = (e: unknown) =>
-    setNotices([{ tone: 'warn', text: e instanceof Error && e.message ? `The browser refused to open the picker: ${e.message}` : 'The browser refused to open the picker.' }]);
+    setNotices([{ tone: 'warn', text: () => msg.notices.pickerRefused(e instanceof Error ? e.message : null) }]);
 
   const addFiles = useCallback(() => {
     pickFiles().then((p) => add(p), reportPickError);
@@ -266,7 +253,6 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
     pickKeyFile().then((f) => f && updateSecrets({ keyFile: f }), reportPickError);
   };
 
-  // Drag and drop anywhere on the window.
   useEffect(() => {
     let depth = 0;
     const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
@@ -305,8 +291,6 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
     };
   }, [add, busy]);
 
-  // ---------- dialogs ----------
-
   const ask = (d: Omit<Extract<DialogState, { kind: 'confirm' }>, 'resolve' | 'kind'>) =>
     new Promise<boolean>((resolve) => setDialog({ kind: 'confirm', ...d, resolve }));
   const showKey = (key: string) => new Promise<boolean>((resolve) => setDialog({ kind: 'key', key, resolve }));
@@ -316,8 +300,6 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
     if (d && d.kind !== 'help') d.resolve(ok);
   };
 
-  // ---------- generate ----------
-
   const generate = () => {
     loadWordlist().then(
       (list) => {
@@ -325,11 +307,9 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
         setGenerated(g);
         updateSecrets({ passphrase: g.phrase, confirm: g.phrase });
       },
-      () => setNotices([{ tone: 'warn', text: 'The word list could not be loaded, so no passphrase was generated.' }]),
+      () => setNotices([{ tone: 'warn', text: () => msg.notices.noWordList }]),
     );
   };
-
-  // ---------- calibrate ----------
 
   const calibrate = () => {
     const k = settings.kdf.kdf;
@@ -342,18 +322,16 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
         for await (const e of h.events) {
           if (e.t === 'calibrated') {
             setSettings((s) => ({ ...s, kdf: e.params }));
-            setCalibration(`About ${(e.estimatedMs / 1000).toFixed(1)} s on this device.`);
+            setCalibration({ ms: e.estimatedMs });
           }
         }
       } catch (e) {
-        setCalibration(e instanceof VaultError ? e.message : 'Calibration failed.');
+        setCalibration({ error: e });
       } finally {
         setCalibrating(false);
       }
     })();
   };
-
-  // ---------- run ----------
 
   const run = async (kind: RunKind) => {
     if (busy || dialog) return;
@@ -369,18 +347,18 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
       const s = strength ?? (await rate(secrets.passphrase).catch(() => null));
       if (s && s.score < ACCEPTABLE_SCORE) {
         const ok = await ask({
-          title: 'This passphrase is easy to guess',
-          body: `It is rated “${s.label}”${s.warning ? `: ${s.warning}` : ''}. Anyone who gets the encrypted files could try guesses offline, as fast as their hardware allows. A longer passphrase, or Generate, is much safer.`,
-          confirmLabel: 'Encrypt anyway',
+          title: msg.dialogs.weakTitle,
+          body: msg.dialogs.weakBody(msg.strength.labels[s.score]!, s.warning && msg.strength.warnings[s.warning]),
+          confirmLabel: msg.dialogs.weakConfirm,
         });
         if (!ok) return;
       }
     }
-    if (caps.tier === 'blob-download' && kind !== 'verify' && plan.warnings.some((w) => w.includes('in memory'))) {
+    if (plan.tooBig && kind !== 'verify') {
       const ok = await ask({
-        title: 'This may be too large for this browser',
-        body: `${formatBytes(totals(selection).bytes)} has to be held in memory here before it downloads, and the tab may run out of memory. Chrome or Edge can stream any size straight to disk.`,
-        confirmLabel: 'Try anyway',
+        title: msg.dialogs.largeTitle,
+        body: msg.dialogs.largeBody(formatBytes(totals(selection).bytes)),
+        confirmLabel: msg.dialogs.largeConfirm,
       });
       if (!ok) return;
     }
@@ -401,7 +379,7 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
       sink = await openSink(kind, plan, caps.tier);
     } catch (e) {
       rawKey?.fill(0);
-      setNotices([{ tone: 'warn', text: `Couldn’t open the destination: ${e instanceof Error ? e.message : String(e)}` }]);
+      setNotices([{ tone: 'warn', text: () => msg.notices.noDestination(e instanceof VaultError ? errorText(e) : e instanceof Error ? e.message : String(e)) }]);
       return;
     }
     if (!sink) {
@@ -414,7 +392,7 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
         ? buildEncrypt(selection, settings, secrets, effectiveArchiveName(selection, settings), rawKey)
         : buildDecrypt(kind, selection, secrets, sink);
     // The worker now holds the only copy of the secret bytes; the UI forgets the text.
-    clearSecrets(null);
+    clearSecrets(false);
     setAttempted(false);
 
     const startedAt = performance.now();
@@ -434,8 +412,7 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
       setJob((j) => (j ? { ...j, cancelling: true } : j));
       handle.cancel();
     };
-    const verb = kind === 'encrypt' ? 'Encrypting' : kind === 'decrypt' ? 'Decrypting' : 'Verifying';
-    setAnnounce(`${verb} started.`);
+    setAnnounce(msg.run.started[kind]);
     setOutcome(null);
     setJob({ kind, phase: 'starting', done: 0, total: totals(selection).bytes, startedAt, rate: 0, unitLabel: '', cancelling: false });
 
@@ -444,7 +421,7 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
     const onEvent = (e: ClientEvent) => {
       if (e.t === 'phase') {
         setJob((j) => (j ? { ...j, phase: e.phase } : j));
-        if (e.phase === 'deriving-key') setAnnounce('Deriving the key from your passphrase.');
+        if (e.phase === 'deriving-key') setAnnounce(msg.run.derivingKey);
       } else if (e.t === 'unit-start') {
         labels.set(e.unit, e.label);
         setJob((j) => (j ? { ...j, unitLabel: e.label.split('/').pop() ?? e.label } : j));
@@ -459,16 +436,15 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
       rawKey = undefined;
     }
     const seconds = (performance.now() - startedAt) / 1000;
-    const record = toRecord(kind, result, labels, done, seconds, totals(selection).files);
-    setHistory((h) => [record, ...h].slice(0, 20));
+    const finished: FinishedJob = { id: Date.now() + Math.random(), at: new Date(), kind, result, labels, done, seconds, inputFiles: totals(selection).files };
+    setHistory((h) => [finished, ...h].slice(0, 20));
     setJob(null);
-    setOutcome({ ok: !result.stopped && result.failed.length === 0, title: record.title });
+    setOutcome(finished);
+    const record = describeJob(finished);
     setAnnounce(record.rows.length ? `${record.title}. ${record.rows[0]!.detail}` : record.title);
   };
 
   const cancel = () => cancelRef.current?.();
-
-  // ---------- keyboard ----------
 
   const runRef = useRef(run);
   runRef.current = run;
@@ -500,7 +476,11 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
     return () => window.removeEventListener('beforeunload', warn);
   }, [busy]);
 
-  // ---------- render ----------
+  const chooseLanguage = (l: Language) => {
+    setLanguage(l);
+    rememberLanguage(l);
+    setLanguageState(l);
+  };
 
   const switchMode = (m: Mode) => {
     setMode(m);
@@ -516,14 +496,24 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
             <Mark />
             <span className="wordmark">Filehusk</span>
           </span>
-          <div className="segmented-bar mode-switch" role="group" aria-label="Mode" style={segStyle(2, mode === 'encrypt' ? 0 : 1)}>
+          <div className="segmented-bar mode-switch" role="group" aria-label={msg.header.mode} style={segStyle(2, mode === 'encrypt' ? 0 : 1)}>
             {(['encrypt', 'decrypt'] as const).map((m) => (
               <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? 'on' : ''} onClick={() => switchMode(m)} disabled={busy}>
-                {m === 'encrypt' ? 'Encrypt' : 'Decrypt'}
+                {m === 'encrypt' ? msg.encrypt : msg.decrypt}
               </button>
             ))}
           </div>
           <span className="top-actions">
+            <label className="icon-btn top-btn language" title={msg.header.language}>
+              <GlobeIcon />
+              <select aria-label={msg.header.language} value={language} onChange={(e) => chooseLanguage(e.target.value as Language)}>
+                {Object.entries(LANGUAGES).map(([code, l]) => (
+                  <option key={code} value={code} lang={code}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="button"
               className="icon-btn top-btn"
@@ -534,8 +524,8 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
                   setTheme(t);
                 })
               }
-              aria-label={`Theme: ${themeLabel(theme)}. Change theme`}
-              title={`Theme: ${themeLabel(theme)}`}
+              aria-label={msg.header.changeTheme(msg.header.themes[theme])}
+              title={msg.header.theme(msg.header.themes[theme])}
             >
               {theme === 'light' ? <SunIcon /> : theme === 'dark' ? <MoonIcon /> : <MonitorIcon />}
             </button>
@@ -543,9 +533,9 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
               type="button"
               className="icon-btn top-btn"
               onClick={() => setDialog({ kind: 'help' })}
-              aria-label="Help"
+              aria-label={msg.header.help}
               aria-keyshortcuts="?"
-              title="Keyboard shortcuts (?)"
+              title={msg.header.shortcuts}
             >
               <HelpIcon />
             </button>
@@ -556,15 +546,13 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
       <main className="flow">
         {updateReady && (
           <p className="update-note" role="status">
-            A new version of Filehusk is ready. It is used the next time you open Filehusk with no other Filehusk tabs open.
+            {msg.intro.update}
           </p>
         )}
         <div className="intro" key={mode}>
-          <h1>{mode === 'encrypt' ? 'Encrypt files' : 'Decrypt files'}</h1>
+          <h1>{mode === 'encrypt' ? msg.intro.encryptTitle : msg.intro.decryptTitle}</h1>
           <p>
-            {mode === 'encrypt'
-              ? 'Files are read and encrypted on this device. Nothing is uploaded.'
-              : 'Filehusk checks every chunk before anything is saved. Nothing is uploaded.'}
+            {mode === 'encrypt' ? msg.intro.encrypt : msg.intro.decrypt}
           </p>
         </div>
 
@@ -646,7 +634,7 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
           )}
         </fieldset>
 
-        <RunStrip mode={mode} plan={plan} attempted={attempted} job={job} outcome={outcome} onRun={(k) => void run(k)} onCancel={cancel} />
+        <RunStrip mode={mode} plan={plan} attempted={attempted} job={job} outcome={outcome && { ok: succeeded(outcome), title: describeJob(outcome).title }} onRun={(k) => void run(k)} onCancel={cancel} />
         <Results history={history} onClear={() => setHistory([])} />
       </main>
 
@@ -656,12 +644,12 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
 
       {advancedOpen && mode === 'encrypt' && (
         <Dialog
-          title="Advanced settings"
+          title={msg.advancedSettings}
           sheet
           onDismiss={() => setAdvancedOpen(false)}
           actions={(close) => (
             <button type="button" className="btn btn-primary" onClick={close}>
-              Done
+              {msg.done}
             </button>
           )}
         >
@@ -671,7 +659,7 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
             kdfActive={usesPassphrase(settings.keyMode)}
             kdfError={usesPassphrase(settings.keyMode) ? kdfProblem(settings.kdf) : null}
             calibrating={calibrating}
-            calibration={calibration}
+            calibration={calibrationText(calibration)}
             onCalibrate={calibrate}
           />
         </Dialog>
@@ -685,7 +673,7 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
           actions={
             <>
               <button type="button" className="btn" onClick={() => closeDialog(false)} autoFocus>
-                Go back
+                {msg.dialogs.goBack}
               </button>
               <button type="button" className="btn btn-primary" onClick={() => closeDialog(true)}>
                 {dialog.confirmLabel}
@@ -701,126 +689,61 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
   );
 }
 
-/** One honest line about what this browser can't do, or null when it can do everything. */
 function tierHint(c: Capabilities): string | null {
   if (c.tier === 'filesystem') return null;
-  if (c.tier === 'stream-download') return 'This browser can’t save into a folder, so results arrive as downloads. Chrome or Edge can save straight to a folder.';
-  return 'This browser holds each result in memory until it downloads, so keep jobs under 1 GB. Chrome or Edge can stream any size.';
+  return c.tier === 'stream-download' ? msg.save.streamTier : msg.save.memoryTier;
 }
 
-// ---------- results ----------
-
-function toRecord(
-  kind: RunKind,
-  r: PipeResult,
-  labels: ReadonlyMap<number, string>,
-  done: ReadonlyMap<number, { files: number; bytesOut: number }>,
-  seconds: number,
-  inputFiles: number,
-): JobRecord {
-  const rows: ResultRow[] = [];
-  const archiveOut = kind === 'encrypt' && r.succeeded.length === 1 && inputFiles > 1;
-  for (const u of r.succeeded) {
-    const d = done.get(u);
-    const name = labels.get(u) ?? '';
-    const files = archiveOut ? inputFiles : (d?.files ?? 1);
-    const detail =
-      kind === 'verify'
-        ? 'Every chunk authenticated. Nothing was saved.'
-        : d
-          ? files > 1
-            ? `${plural(files, 'file')} · ${formatBytes(d.bytesOut)}`
-            : formatBytes(d.bytesOut)
-          : '';
-    rows.push({ status: kind === 'verify' ? 'verified' : 'done', name, detail });
-  }
-  for (const f of r.failed) rows.push({ status: 'failed', name: f.label, detail: f.error.message });
-  for (const n of r.notices) {
-    if (n.notice === 'empty-dirs-not-kept') {
-      rows.push({ status: 'note', name: 'Empty folders', detail: `${plural(n.count, 'empty folder was', 'empty folders were')} not kept: hidden-name files can’t record them.` });
-    }
-  }
-  if (r.stopped) {
-    rows.push({
-      status: 'stopped',
-      name: kind === 'encrypt' ? 'Encryption' : kind === 'decrypt' ? 'Decryption' : 'Verification',
-      detail:
-        r.stopped.code === 'CANCELLED'
-          ? `Cancelled. ${r.succeeded.length ? 'Files finished before that were kept; ' : ''}nothing from the unfinished file was kept.`
-          : r.stopped.message,
-    });
-  }
-  if (r.report?.folder) rows.push({ status: 'note', name: r.report.folder, detail: 'The new folder the results were saved in.' });
-  const renamed = r.report?.written.filter((w) => w.as.split('/').pop() !== w.path.split('/').pop()).length ?? 0;
-  if (renamed && kind === 'decrypt') {
-    rows.push({ status: 'note', name: 'Names', detail: `${plural(renamed, 'file was', 'files were')} saved under a different name, because the name was taken or not allowed there.` });
-  }
-  if ((r.report as { flattened?: boolean } | null)?.flattened) {
-    rows.push({ status: 'note', name: 'Folders', detail: 'This browser can’t save folders, so files were saved by name only.' });
-  }
-
-  const units = r.succeeded.length + r.failed.length;
-  const verb = kind === 'encrypt' ? 'encrypted' : kind === 'decrypt' ? 'decrypted' : 'verified';
-  const took = seconds < 1 ? 'in under a second' : `in ${formatDuration(seconds)}`;
-  let title: string;
-  if (r.stopped) title = `Stopped after ${plural(r.succeeded.length, 'file')} ${verb}`;
-  else if (r.failed.length) title = `${int.format(r.succeeded.length)} of ${plural(units, 'file')} ${verb}, ${int.format(r.failed.length)} failed`;
-  else if (archiveOut) title = `${plural(inputFiles, 'file')} encrypted into one archive ${took}`;
-  else title = `${plural(r.succeeded.length, 'file')} ${verb} ${took}`;
-  title = title[0]!.toUpperCase() + title.slice(1);
-  return { id: Date.now() + Math.random(), title, time: clock(), rows };
+function calibrationText(c: { ms: number } | { error: unknown } | null): string | null {
+  if (!c) return null;
+  if ('ms' in c) return msg.advanced.calibrated(formatDecimal(c.ms / 1000));
+  return c.error instanceof VaultError ? errorText(c.error) : msg.advanced.calibrationFailed;
 }
-
-// ---------- dialogs ----------
 
 function KeyDialog({ keyText, onDone }: { keyText: string; onDone: (ok: boolean) => void }) {
   const [saved, setSaved] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
-  const [ok, setOk] = useState(false);
+  const [copied, setCopied] = useState<'copied' | 'copyBlocked' | null>(null);
   const copy = () => {
     navigator.clipboard.writeText(keyText).then(
-      () => {
-        setOk(true);
-        setCopied('Copied. Clear your clipboard afterwards if others use this device.');
-      },
-      () => setCopied('Copying was blocked. Select the key and copy it yourself.'),
+      () => setCopied('copied'),
+      () => setCopied('copyBlocked'),
     );
   };
   return (
     <Dialog
-      title="Save this key now"
+      title={msg.dialogs.keyTitle}
       tone="warn"
       wide
       onDismiss={() => onDone(false)}
       actions={
         <>
           <button type="button" className="btn" onClick={() => onDone(false)}>
-            Cancel
+            {msg.cancel}
           </button>
           <button type="button" className="btn btn-primary" disabled={!saved} onClick={() => onDone(true)}>
-            Encrypt with this key
+            {msg.dialogs.keyConfirm}
           </button>
         </>
       }
     >
-      <p>This is the only key that can decrypt these files. Filehusk shows it once and does not keep it.</p>
+      <p>{msg.dialogs.keyBody}</p>
       <div className="keybox">
-        <code className="mono" aria-label="Generated key">
+        <code className="mono" aria-label={msg.generatedKey}>
           {keyText}
         </code>
         <button type="button" className="btn btn-small" onClick={copy}>
-          {ok && <CheckIcon />}
-          Copy
+          {copied === 'copied' && <CheckIcon />}
+          {msg.dialogs.copy}
         </button>
       </div>
       {copied && (
         <p className="hint" role="status">
-          {copied}
+          {msg.dialogs[copied]}
         </p>
       )}
       <label className="check">
         <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />
-        <span>I have saved this key somewhere safe. Without it, the files can’t be decrypted by anyone.</span>
+        <span>{msg.dialogs.keySaved}</span>
       </label>
     </Dialog>
   );
@@ -829,11 +752,11 @@ function KeyDialog({ keyText, onDone }: { keyText: string; onDone: (ok: boolean)
 function HelpDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog
-      title="Keyboard shortcuts"
+      title={msg.help.title}
       onDismiss={onClose}
       actions={
         <button type="button" className="btn" onClick={onClose} autoFocus>
-          Close
+          {msg.close}
         </button>
       }
     >
@@ -841,33 +764,31 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
         <tbody>
           <tr>
             <td>
-              <kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>O</kbd>
+              <kbd>Ctrl</kbd> {msg.help.or} <kbd>⌘</kbd> + <kbd>O</kbd>
             </td>
-            <td>Add files</td>
+            <td>{msg.help.addFiles}</td>
           </tr>
           <tr>
             <td>
-              <kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>Enter</kbd>
+              <kbd>Ctrl</kbd> {msg.help.or} <kbd>⌘</kbd> + <kbd>Enter</kbd>
             </td>
-            <td>Encrypt or decrypt</td>
+            <td>{msg.help.run}</td>
           </tr>
           <tr>
             <td>
               <kbd>Esc</kbd>
             </td>
-            <td>Cancel the running job, or close a dialog</td>
+            <td>{msg.help.cancel}</td>
           </tr>
           <tr>
             <td>
               <kbd>?</kbd>
             </td>
-            <td>Show this list</td>
+            <td>{msg.help.show}</td>
           </tr>
         </tbody>
       </table>
-      <p className="hint">
-        Everything happens in this tab. Files, passphrases and keys never leave this device: the page is not allowed to make network requests.
-      </p>
+      <p className="hint">{msg.help.privacy}</p>
     </Dialog>
   );
 }

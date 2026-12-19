@@ -2,22 +2,17 @@ import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { type Bytes, own, zeroize } from './bytes';
 import { Cipher, KEY_LENGTH } from './constants';
 
-/**
- * A keyed AEAD. `open` returns null on any authentication failure; callers
- * decide which error that means. Implementations never write a primitive:
- * AES-GCM is Web Crypto, XChaCha20-Poly1305 is @noble/ciphers.
- */
+/** `open` returns null on any authentication failure; callers decide which error that means. */
 export interface AeadKey {
   readonly cipher: Cipher;
   seal(nonce: Bytes, plaintext: Uint8Array, aad: Uint8Array): Promise<Bytes>;
   open(nonce: Bytes, ciphertext: Uint8Array, aad: Uint8Array): Promise<Bytes | null>;
-  /** Best-effort wipe of any raw key bytes this object holds. */
   destroy(): void;
 }
 
 const HKDF_ALG = (salt: Bytes, info: Bytes): HkdfParams => ({ name: 'HKDF', hash: 'SHA-256', salt, info });
 
-/** Import key material as a non-extractable HKDF base key. Zeroes `ikm`. */
+/** Zeroes `ikm`. */
 export async function importHkdfKey(ikm: Bytes): Promise<CryptoKey> {
   try {
     return await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveKey', 'deriveBits']);
@@ -26,12 +21,10 @@ export async function importHkdfKey(ikm: Bytes): Promise<CryptoKey> {
   }
 }
 
-/** HKDF-SHA-256 to 32 raw bytes. Only for keys a non-Web-Crypto cipher needs. */
 export async function hkdfBytes(base: CryptoKey, salt: Bytes, info: Bytes): Promise<Bytes> {
   return new Uint8Array(await crypto.subtle.deriveBits(HKDF_ALG(salt, info), base, KEY_LENGTH * 8));
 }
 
-/** Derive an AEAD key for `cipher` with HKDF(base, salt, label ‖ cipher). */
 export async function deriveAead(base: CryptoKey, salt: Bytes, label: Bytes, cipher: Cipher): Promise<AeadKey> {
   const info = new Uint8Array(label.length + 1);
   info.set(label);

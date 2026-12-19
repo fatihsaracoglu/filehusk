@@ -49,7 +49,7 @@ describe('header serialize / parse', () => {
   it('lays out fields at the documented offsets', () => {
     const b = serializeHeader(base());
     expect(toHex(b.subarray(0, 8))).toBe('894346520d0a1a0a');
-    expect(toHex(b.subarray(8, 14))).toBe('000100000073'); // version 1, H = 115
+    expect(toHex(b.subarray(8, 14))).toBe('000100000073');
     expect([...b.subarray(14, 20)]).toEqual([1, 1, 0, 20, 1, 1]);
     expect(toHex(b.subarray(20, 32))).toBe('000100000000000300000001');
     expect(b[32]).toBe(1);
@@ -88,9 +88,9 @@ describe('header serialize / parse', () => {
   });
   it('rejects invalid key-source combinations', async () => {
     await expectCode(parseAsync(mutate((b) => (b[18] = 0))), 'INVALID_HEADER');
-    await expectCode(parseAsync(mutate((b) => (b[18] = 0x05))), 'INVALID_HEADER'); // raw + passphrase
+    await expectCode(parseAsync(mutate((b) => (b[18] = 0x05))), 'INVALID_HEADER');
     await expectCode(parseAsync(mutate((b) => (b[18] = 0x08))), 'INVALID_HEADER');
-    await expectCode(parseAsync(mutate((b) => (b[18] = KeySource.KeyFile))), 'INVALID_HEADER'); // KDF set, no passphrase
+    await expectCode(parseAsync(mutate((b) => (b[18] = KeySource.KeyFile))), 'INVALID_HEADER');
   });
   it('rejects absurd KDF parameters before running anything', async () => {
     await expectCode(parseAsync(mutate((_, dv) => dv.setUint32(20, 0xffff_ffff))), 'PARAMS_OUT_OF_RANGE');
@@ -112,7 +112,7 @@ describe('header serialize / parse', () => {
       return b;
     };
     await expectCode(parseAsync(withExt(0x7777, 4)), 'UNKNOWN_ALGORITHM');
-    await expectCode(parseAsync(withExt(1, 20)), 'INVALID_HEADER'); // name ext but mode 1
+    await expectCode(parseAsync(withExt(1, 20)), 'INVALID_HEADER');
     await expectCode(parseAsync(withExt(1, 20, 999)), 'INVALID_HEADER');
     const named = serializeHeader({ ...base(), mode: Mode.NamedFile, encryptedName: new Uint8Array(20) });
     const dup = new Uint8Array(named.length + 26);
@@ -132,14 +132,14 @@ describe('KDF parameter bounds', () => {
     expect(ok(Kdf.Argon2id, 19_456, 2, 1)).not.toThrow();
     expect(ok(Kdf.Argon2id, 1_048_576, 32, 16)).not.toThrow();
     expect(ok(Kdf.Scrypt, 17, 8, 1)).not.toThrow();
-    expect(ok(Kdf.Scrypt, 20, 8, 1)).not.toThrow(); // exactly 1 GiB
+    expect(ok(Kdf.Scrypt, 20, 8, 1)).not.toThrow();
     expect(ok(Kdf.Pbkdf2Sha256, 600_000)).not.toThrow();
   });
   it('rejects below OWASP floors and above memory caps', () => {
     expect(ok(Kdf.Argon2id, 19_455, 2, 1)).toThrow(VaultError);
     expect(ok(Kdf.Argon2id, 65_536, 1, 1)).toThrow(VaultError);
-    expect(ok(Kdf.Scrypt, 21, 8, 1)).toThrow(VaultError); // 2 GiB
-    expect(ok(Kdf.Scrypt, 13, 8, 1)).toThrow(VaultError); // 8 MiB
+    expect(ok(Kdf.Scrypt, 21, 8, 1)).toThrow(VaultError);
+    expect(ok(Kdf.Scrypt, 13, 8, 1)).toThrow(VaultError);
     expect(ok(Kdf.Pbkdf2Sha256, 599_999)).toThrow(VaultError);
     expect(ok(Kdf.Pbkdf2Sha256, 600_000, 1)).toThrow(VaultError);
     expect(ok(Kdf.None, 1)).toThrow(VaultError);

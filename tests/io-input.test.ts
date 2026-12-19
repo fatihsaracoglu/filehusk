@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectCapabilities, tierNotice } from '../src/io/capabilities';
+import { detectCapabilities } from '../src/io/capabilities';
 import { isVault } from '../src/io/input';
 import { addPicked, buildTree, defaultArchiveName, emptySelection, removePath, totals } from '../src/io/selection';
 import { encryptBytes, rawCreds } from './helpers';
@@ -41,7 +41,7 @@ describe('selection', () => {
     expect(a.added).toBe(1);
     expect(a.rejected.map((r) => r.path)).toEqual(['back\\slash', '../up']);
     const b = addPicked(a.selection, pick(['a/inner.txt']));
-    expect(b.rejected[0]?.reason).toMatch(/same path/);
+    expect(b.rejected[0]?.reason.message).toMatch(/same path/);
   });
 
   it('a folder that gains files is no longer empty', () => {
@@ -54,7 +54,7 @@ describe('selection', () => {
   it('removes a file or a whole folder', () => {
     const { selection } = addPicked(emptySelection, pick(['a/b/c.txt', 'a/b/d.txt', 'a/e.txt', 'a2/f.txt'], ['a/b/z']));
     const noB = removePath(selection, 'a/b');
-    expect([...noB.files.keys()].sort()).toEqual(['a/e.txt', 'a2/f.txt']); // "a2" is not under "a"
+    expect([...noB.files.keys()].sort()).toEqual(['a/e.txt', 'a2/f.txt']);
     expect(noB.emptyDirs.size).toBe(0);
     expect(removePath(selection, 'a/e.txt').files.size).toBe(3);
   });
@@ -62,7 +62,7 @@ describe('selection', () => {
   it('suggests an archive name', () => {
     expect(defaultArchiveName(addPicked(emptySelection, pick(['Taxes/x', 'Taxes/y'])).selection)).toBe('Taxes');
     expect(defaultArchiveName(addPicked(emptySelection, pick(['report.pdf'])).selection)).toBe('report');
-    expect(defaultArchiveName(addPicked(emptySelection, pick(['a', 'b'])).selection)).toBe('archive');
+    expect(defaultArchiveName(addPicked(emptySelection, pick(['a', 'b'])).selection)).toBeNull();
   });
 });
 
@@ -100,15 +100,13 @@ describe('capabilities (feature detection only)', () => {
   it('no pickers but a controlling service worker → stream-download tier', () => {
     const c = detectCapabilities(fakeWin({ controller: true }));
     expect(c.tier).toBe('stream-download');
-    expect(tierNotice(c)).toMatch(/Chrome or Edge/);
   });
   it('neither → blob-download tier with a size warning', () => {
     const c = detectCapabilities(fakeWin({}));
     expect(c.tier).toBe('blob-download');
-    expect(tierNotice(c)).toMatch(/1 GB/);
   });
   it('insecure context or no Web Crypto blocks the app with a clear reason', () => {
-    expect(detectCapabilities(fakeWin({ secure: false })).blocker).toMatch(/HTTPS/);
-    expect(detectCapabilities(fakeWin({ subtle: false })).blocker).toMatch(/Web Crypto/);
+    expect(detectCapabilities(fakeWin({ secure: false })).blocker).toBe('insecure');
+    expect(detectCapabilities(fakeWin({ subtle: false })).blocker).toBe('noWebCrypto');
   });
 });

@@ -1,11 +1,5 @@
 /// <reference lib="webworker" />
-/**
- * Filehusk service worker.
- *  - Proxies streamed downloads for browsers without File System Access.
- *  - Makes the app work offline: the build's own files are cached at install
- *    (the list is baked in at build time; empty in development).
- * It never requests anything except those files, from this origin.
- */
+/** Never requests anything except the build's own files, from this origin (the list is fixed at build time). */
 import { createDownloadProxy } from './download-proxy';
 import { route, scopePath } from './offline';
 

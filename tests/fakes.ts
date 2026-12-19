@@ -92,7 +92,6 @@ export class FakeDir {
   async *values() {
     for (const [name, e] of this.entries) yield e instanceof FakeDir ? e : new FakeFileHandle(name, e);
   }
-  /** Flatten to { 'a/b.txt': bytes, 'empty/': null }. */
   dump(prefix = ''): Map<string, Uint8Array | null> {
     const out = new Map<string, Uint8Array | null>();
     for (const [name, e] of this.entries) {
@@ -104,7 +103,6 @@ export class FakeDir {
     }
     return out;
   }
-  /** Add a file directly (to simulate what is already on disk). */
   put(path: string, data: Uint8Array) {
     const segs = path.split('/');
     let dir: FakeDir = this;
@@ -124,7 +122,6 @@ export class FakeDir {
 
 export const asDir = (d: FakeDir) => d as unknown as FileSystemDirectoryHandle;
 
-/** A JobHandle that replays fixed events; records cancel(). */
 export function fakeJob(events: ClientEvent[]): JobHandle & { cancelled: boolean } {
   const state = { cancelled: false };
   return {
@@ -133,7 +130,7 @@ export function fakeJob(events: ClientEvent[]): JobHandle & { cancelled: boolean
     },
     events: (async function* () {
       for (const e of events) {
-        if (state.cancelled) throw new VaultError('CANCELLED', 'The job was cancelled.');
+        if (state.cancelled) throw new VaultError('CANCELLED', ['cancelled']);
         yield e;
       }
     })(),

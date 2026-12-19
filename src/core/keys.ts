@@ -13,20 +13,15 @@ import { runKdf } from './kdf';
  * past the UI boundary so they can be wiped.
  */
 export interface Credentials {
-  /** UTF-8 of the NFC-normalised passphrase (see `passphraseBytes`). */
   passphrase?: Bytes | undefined;
-  /** SHA-256 of the key file (see `digestKeyFile`). */
   keyFileDigest?: Bytes | undefined;
-  /** 32-byte raw key. */
   rawKey?: Bytes | undefined;
 }
 
-/** Key material shared by every file of one job: IKM is derived once. */
 export interface KeyContext {
   readonly keySources: number;
   readonly kdf: KdfParams;
   readonly salt: Bytes;
-  /** Non-extractable HKDF base key holding IKM. */
   readonly ikm: CryptoKey;
 }
 
@@ -38,7 +33,6 @@ export function wipeCredentials(c: Credentials): void {
   zeroize(c.passphrase, c.keyFileDigest, c.rawKey);
 }
 
-/** Stream a key file through SHA-256 without holding it in memory. */
 export async function digestKeyFile(source: AsyncIterable<Uint8Array>): Promise<Bytes> {
   const h = await createSHA256();
   h.init();
@@ -47,7 +41,7 @@ export async function digestKeyFile(source: AsyncIterable<Uint8Array>): Promise<
     n += piece.length;
     h.update(piece);
   }
-  if (n === 0) throw new VaultError('INVALID_CREDENTIAL', 'The key file is empty. Choose a file with content.');
+  if (n === 0) throw new VaultError('INVALID_CREDENTIAL', ['keyFileEmpty']);
   return h.digest('binary') as Bytes;
 }
 
@@ -64,18 +58,18 @@ async function buildIkm(keySources: number, kdf: KdfParams, salt: Bytes, c: Cred
   const parts: Bytes[] = [];
   try {
     if (keySources & KeySource.Passphrase) {
-      if (!c.passphrase) throw new VaultError('MISSING_CREDENTIAL', 'This file needs a passphrase.');
+      if (!c.passphrase) throw new VaultError('MISSING_CREDENTIAL', ['needsPassphrase']);
       parts.push(await runKdf(kdf, c.passphrase, salt));
     }
     if (keySources & KeySource.KeyFile) {
-      if (!c.keyFileDigest) throw new VaultError('MISSING_CREDENTIAL', 'This file needs its key file.');
-      if (c.keyFileDigest.length !== KEY_LENGTH) throw new VaultError('INTERNAL', 'Bad key-file digest length.');
+      if (!c.keyFileDigest) throw new VaultError('MISSING_CREDENTIAL', ['needsKeyFile']);
+      if (c.keyFileDigest.length !== KEY_LENGTH) throw new VaultError('INTERNAL', ['technical', 'Bad key-file digest length.']);
       parts.push(c.keyFileDigest);
     }
     if (keySources & KeySource.RawKey) {
-      if (!c.rawKey) throw new VaultError('MISSING_CREDENTIAL', 'This file needs its 256-bit key.');
+      if (!c.rawKey) throw new VaultError('MISSING_CREDENTIAL', ['needsRawKey']);
       if (c.rawKey.length !== KEY_LENGTH) {
-        throw new VaultError('INVALID_CREDENTIAL', 'The key must be exactly 256 bits (32 bytes).');
+        throw new VaultError('INVALID_CREDENTIAL', ['rawKeyLength']);
       }
       parts.push(c.rawKey);
     }
@@ -86,7 +80,6 @@ async function buildIkm(keySources: number, kdf: KdfParams, salt: Bytes, c: Cred
   }
 }
 
-/** Encrypt side: pick a salt, run the KDF once, and hold IKM as a non-extractable key. */
 export async function createKeyContext(
   credentials: Credentials,
   kdfParams: KdfParams,
@@ -94,9 +87,9 @@ export async function createKeyContext(
 ): Promise<KeyContext> {
   const keySources = keySourcesOf(credentials);
   if ((keySources & KeySource.RawKey) && keySources !== KeySource.RawKey) {
-    throw new VaultError('INVALID_OPTIONS', 'A raw key cannot be combined with a passphrase or key file.');
+    throw new VaultError('INVALID_OPTIONS', ['technical', 'A raw key cannot be combined with a passphrase or key file.']);
   }
-  if (keySources === 0) throw new VaultError('MISSING_CREDENTIAL', 'Enter a passphrase or choose a key file.');
+  if (keySources === 0) throw new VaultError('MISSING_CREDENTIAL', ['technical', 'Enter a passphrase or choose a key file.']);
   const kdf: KdfParams = keySources & KeySource.Passphrase ? kdfParams : { kdf: Kdf.None, p1: 0, p2: 0, p3: 0 };
   validateKdfParams(kdf);
   const salt = random(SALT_LENGTH);

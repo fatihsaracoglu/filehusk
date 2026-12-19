@@ -25,8 +25,9 @@ protected counts as a vulnerability.
   drops its keys.
 - **Network:** the page can't connect to anything (`connect-src 'none'`). The
   service worker fetches only the app's own files.
-- **Storage:** only the theme choice is stored. The passphrase and key fields
-  are cleared when a job starts and after five minutes without activity.
+- **Storage:** only the theme and language choices are stored. The passphrase and
+  key fields are cleared when a job starts and after five minutes without
+  activity.
 
 The tests cover published test vectors, tampering with every part of a file, and
 a separate decryptor (`tools/decrypt.ts`) written only from FORMAT.md.

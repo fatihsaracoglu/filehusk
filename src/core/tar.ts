@@ -1,29 +1,24 @@
-/**
- * Minimal streaming pax tar writer and reader for the subset in FORMAT.md §7:
- * regular files and directories only, with pax `path`, `size` and `mtime`.
- */
+/** The pax tar subset in FORMAT.md §7. The reader rejects anything outside it. */
 import { type Bytes, decodeUtf8, encodeUtf8 } from './bytes';
 import { VaultError } from './errors';
 import { BufferedReader, iterate, type ByteSource } from './io';
 import { validatePath } from './paths';
 
 const BLOCK = 512;
-const MAX_OCTAL_11 = 8 ** 11; // 8 GiB, the ustar size/mtime limit
+const MAX_OCTAL_11 = 8 ** 11;
 const MAX_PAX_HEADER = 64 * 1024;
 const DATA_PIECE = 1 << 20;
 
 export interface TarEntryInput {
   readonly path: string;
   readonly type: 'file' | 'dir';
-  /** Bytes; must match what `open` yields. 0 for directories. */
   readonly size: number;
-  /** Seconds since the epoch; 0 when timestamps are not kept. */
   readonly mtime: number;
   readonly open?: () => ByteSource;
 }
 
 function bad(msg: string): never {
-  throw new VaultError('ARCHIVE_INVALID', `The archive inside the file is invalid: ${msg}.`);
+  throw new VaultError('ARCHIVE_INVALID', ['invalidArchive', msg]);
 }
 
 const ascii = (s: string) => /^[\x20-\x7e]*$/.test(s);
@@ -34,7 +29,6 @@ function writeString(block: Uint8Array, off: number, len: number, s: string): vo
 }
 
 function writeOctal(block: Uint8Array, off: number, len: number, n: number): void {
-  // len-1 octal digits, NUL-terminated.
   writeString(block, off, len, n.toString(8).padStart(len - 1, '0'));
 }
 
@@ -69,7 +63,6 @@ function paxRecord(key: string, value: string): string {
   return `${len}${body}`;
 }
 
-/** Split into ustar prefix/name if possible (ASCII, name ≤ 100, prefix ≤ 155). */
 function splitUstar(path: string): [string, string] | null {
   if (!ascii(path)) return null;
   if (path.length <= 100) return ['', path];
@@ -86,15 +79,14 @@ function padding(n: number): number {
   return (BLOCK - (n % BLOCK)) % BLOCK;
 }
 
-/** Stream a tar archive from entries. Verifies each file yields exactly `size` bytes. */
 export async function* tarWriter(entries: Iterable<TarEntryInput> | AsyncIterable<TarEntryInput>): AsyncGenerator<Bytes> {
   const seen = new Set<string>();
   for await (const e of entries) {
     const clean = validatePath(e.path);
-    if (seen.has(clean)) throw new VaultError('INVALID_OPTIONS', 'Two selected items have the same path.');
+    if (seen.has(clean)) throw new VaultError('INVALID_OPTIONS', ['samePath']);
     seen.add(clean);
     const size = e.type === 'dir' ? 0 : e.size;
-    if (!Number.isSafeInteger(size) || size < 0) throw new VaultError('INVALID_OPTIONS', 'Bad file size.');
+    if (!Number.isSafeInteger(size) || size < 0) throw new VaultError('INVALID_OPTIONS', ['technical', 'Bad file size.']);
     const mtime = Math.max(0, Math.floor(e.mtime));
     const fullPath = e.type === 'dir' ? `${clean}/` : clean;
 
@@ -125,7 +117,7 @@ export async function* tarWriter(entries: Iterable<TarEntryInput> | AsyncIterabl
     if (e.type === 'file') {
       let written = 0;
       if (size > 0) {
-        if (!e.open) throw new VaultError('INTERNAL', 'File entry without data.');
+        if (!e.open) throw new VaultError('INTERNAL', ['technical', 'File entry without data.']);
         for await (const piece of iterate(e.open())) {
           written += piece.length;
           if (written > size) break;
@@ -133,7 +125,7 @@ export async function* tarWriter(entries: Iterable<TarEntryInput> | AsyncIterabl
         }
       }
       if (written !== size) {
-        throw new VaultError('INVALID_OPTIONS', 'A file changed size while it was being read. Try again.');
+        throw new VaultError('INVALID_OPTIONS', ['fileChanged']);
       }
       const pad = padding(size);
       if (pad) yield new Uint8Array(pad);
@@ -196,10 +188,9 @@ function parsePax(body: Uint8Array): Map<string, string> {
   return out;
 }
 
-/** Stream tar events. Rejects anything outside the FORMAT.md §7 subset. */
 export async function* tarReader(src: ByteSource): AsyncGenerator<TarEvent> {
   const r = new BufferedReader(src);
-  const short = () => new VaultError('ARCHIVE_INVALID', 'The archive inside the file is invalid: it ends early.');
+  const short = () => new VaultError('ARCHIVE_INVALID', ['invalidArchive', 'it ends early']);
   const seen = new Set<string>();
   let pax: Map<string, string> | null = null;
   try {

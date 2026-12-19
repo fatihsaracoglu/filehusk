@@ -1,5 +1,3 @@
-/** Small byte helpers. No crypto lives here. */
-
 export type Bytes = Uint8Array<ArrayBuffer>;
 
 export function concat(...parts: readonly Uint8Array[]): Bytes {
@@ -70,7 +68,6 @@ export function encodeUtf8(s: string): Bytes {
   return utf8.encode(s);
 }
 
-/** Throws on invalid UTF-8. */
 export function decodeUtf8(b: Uint8Array): string {
   return utf8Strict.decode(b);
 }

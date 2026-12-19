@@ -1,7 +1,3 @@
-/**
- * Turning the workbench state into a job: where the output goes (pickers must
- * be opened straight from a user gesture) and the request sent to the worker.
- */
 import { Kdf, type KdfParams } from '../core/constants';
 import { passphraseBytes } from '../core/keys';
 import type { OutputTier } from '../io/capabilities';
@@ -9,12 +5,14 @@ import type { Selection } from '../io/selection';
 import { NullSink, type OutputSink } from '../io/sink';
 import { BlobDownloadSink, StreamDownloadSink } from '../io/sink-download';
 import { DirectorySink, SaveFileSink } from '../io/sink-fs';
+import { msg } from '../i18n';
+import type { Kind } from '../i18n/en';
 import { currentServiceWorker } from '../io/stream-download';
 import type { CredentialRefs, FileRef, JobRequest } from '../worker/protocol';
 import { type EncryptSettings, type Plan, type Secrets, usesKeyFile, usesPassphrase } from './plan';
 import { parseKey } from './rawkey';
 
-export type RunKind = 'encrypt' | 'decrypt' | 'verify';
+export type RunKind = Kind;
 
 interface PickerWindow {
   showSaveFilePicker?: (o: object) => Promise<FileSystemFileHandle>;
@@ -37,7 +35,7 @@ export async function openSink(kind: RunKind, plan: Plan, tier: OutputTier): Pro
         const handle = await win.showSaveFilePicker({
           suggestedName: plan.singleName,
           id: 'filehusk-out',
-          types: [{ description: 'Filehusk file', accept: { 'application/octet-stream': ['.filehusk'] } }],
+          types: [{ description: msg.names.fileType, accept: { 'application/octet-stream': ['.filehusk'] } }],
         });
         return new SaveFileSink(handle);
       }

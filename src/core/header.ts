@@ -22,6 +22,7 @@ import {
   TAG_LENGTH,
   VALID_KEY_SOURCES,
 } from './constants';
+import type { KdfLimit, UnknownPart } from './error-text';
 import { VaultError } from './errors';
 
 export interface Header {
@@ -48,50 +49,51 @@ const isOneOf = <T extends number>(v: number, values: Record<string, T>): v is T
   (Object.values(values) as number[]).includes(v);
 
 function bad(msg: string): never {
-  throw new VaultError('INVALID_HEADER', `Invalid file header: ${msg}.`);
+  throw new VaultError('INVALID_HEADER', ['invalidHeader', msg]);
 }
 
-function unknown(what: string, id: number): never {
-  throw new VaultError(
-    'UNKNOWN_ALGORITHM',
-    `This file uses an unknown ${what} (ID ${id}). It may come from a newer version of the app.`,
-  );
+function unknown(part: UnknownPart, id: number): never {
+  throw new VaultError('UNKNOWN_ALGORITHM', ['unknownPart', part, id]);
 }
 
-function outOfRange(msg: string): never {
-  throw new VaultError('PARAMS_OUT_OF_RANGE', `Key-derivation parameters are outside the safe range: ${msg}.`);
+function badKdf(detail: string): never {
+  throw new VaultError('PARAMS_OUT_OF_RANGE', ['invalidHeader', detail]);
+}
+
+function checkLimit(what: KdfLimit, value: number, min: number, max: number): void {
+  if (value < min || value > max) throw new VaultError('PARAMS_OUT_OF_RANGE', ['kdfLimit', what, value, min, max]);
 }
 
 /** Throws PARAMS_OUT_OF_RANGE unless the parameters are inside the FORMAT.md §3.2 bounds. */
 export function validateKdfParams(k: KdfParams): void {
   const ints = [k.p1, k.p2, k.p3];
-  if (!ints.every((x) => Number.isInteger(x) && x >= 0 && x <= 0xffff_ffff)) outOfRange('not 32-bit integers');
+  if (!ints.every((x) => Number.isInteger(x) && x >= 0 && x <= 0xffff_ffff)) badKdf('key-derivation parameters are not 32-bit integers');
   switch (k.kdf) {
     case Kdf.None:
-      if (k.p1 || k.p2 || k.p3) outOfRange('parameters must be zero when no KDF is used');
+      if (k.p1 || k.p2 || k.p3) badKdf('parameters must be zero when no KDF is used');
       return;
     case Kdf.Argon2id: {
       const L = ARGON2_LIMITS;
-      if (k.p1 < L.mMin || k.p1 > L.mMax) outOfRange(`Argon2id memory ${k.p1} KiB (allowed ${L.mMin}–${L.mMax})`);
-      if (k.p2 < L.tMin || k.p2 > L.tMax) outOfRange(`Argon2id iterations ${k.p2} (allowed ${L.tMin}–${L.tMax})`);
-      if (k.p3 < L.pMin || k.p3 > L.pMax) outOfRange(`Argon2id lanes ${k.p3} (allowed ${L.pMin}–${L.pMax})`);
+      checkLimit('argon2Memory', k.p1, L.mMin, L.mMax);
+      checkLimit('argon2Passes', k.p2, L.tMin, L.tMax);
+      checkLimit('argon2Lanes', k.p3, L.pMin, L.pMax);
       return;
     }
     case Kdf.Scrypt: {
       const L = SCRYPT_LIMITS;
-      if (k.p1 < L.logNMin || k.p1 > L.logNMax) outOfRange(`scrypt log2(N) ${k.p1}`);
-      if (k.p2 < L.rMin || k.p2 > L.rMax) outOfRange(`scrypt r ${k.p2}`);
-      if (k.p3 < L.pMin || k.p3 > L.pMax) outOfRange(`scrypt p ${k.p3}`);
-      const mem = 128 * k.p2 * 2 ** k.p1;
-      if (mem < L.memMin || mem > L.memMax) outOfRange(`scrypt memory ${mem} bytes (allowed 16 MiB–1 GiB)`);
+      checkLimit('scryptCost', k.p1, L.logNMin, L.logNMax);
+      checkLimit('scryptBlock', k.p2, L.rMin, L.rMax);
+      checkLimit('scryptParallel', k.p3, L.pMin, L.pMax);
+      const MiB = 2 ** 20;
+      checkLimit('scryptMemory', (128 * k.p2 * 2 ** k.p1) / MiB, L.memMin / MiB, L.memMax / MiB);
       return;
     }
     case Kdf.Pbkdf2Sha256:
-      if (k.p1 < PBKDF2_LIMITS.cMin || k.p1 > PBKDF2_LIMITS.cMax) outOfRange(`PBKDF2 iterations ${k.p1}`);
-      if (k.p2 || k.p3) outOfRange('PBKDF2 p2 and p3 must be zero');
+      checkLimit('pbkdf2Iterations', k.p1, PBKDF2_LIMITS.cMin, PBKDF2_LIMITS.cMax);
+      if (k.p2 || k.p3) badKdf('PBKDF2 p2 and p3 must be zero');
       return;
     default:
-      unknown('key-derivation function', k.kdf);
+      unknown('kdf', k.kdf);
   }
 }
 
@@ -144,30 +146,24 @@ export function serializeHeader(h: Header): Bytes {
   return out;
 }
 
-/** True if `b` starts with the magic bytes. Used for auto-detection. */
 export function hasMagic(b: Uint8Array): boolean {
   return b.length >= MAGIC.length && equalBytes(b.subarray(0, MAGIC.length), MAGIC);
 }
 
-/** Validate the first 14 bytes and return the total header length H. */
 export function parsePreamble(b: Uint8Array): number {
   if (b.length < PREAMBLE_LENGTH || !hasMagic(b)) {
-    throw new VaultError('NOT_A_VAULT', 'This is not a Filehusk file (the file signature does not match).');
+    throw new VaultError('NOT_A_VAULT', ['notVault']);
   }
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const version = dv.getUint16(8);
   if (version !== FORMAT_VERSION) {
-    throw new VaultError(
-      'UNSUPPORTED_VERSION',
-      `This file uses format version ${version}; this app reads version ${FORMAT_VERSION}.`,
-    );
+    throw new VaultError('UNSUPPORTED_VERSION', ['version', version, FORMAT_VERSION]);
   }
   const H = dv.getUint32(10);
   if (H < fixedHeaderLength(Cipher.Aes256Gcm) || H > MAX_HEADER_LENGTH) bad(`header length ${H}`);
   return H;
 }
 
-/** Parse and fully validate a header. `b` must hold exactly H bytes. */
 export function parseHeader(b: Bytes): Header {
   const H = parsePreamble(b);
   if (b.length !== H) bad('header is incomplete');
@@ -181,9 +177,9 @@ export function parseHeader(b: Bytes): Header {
   const kdfId = b[19]!;
   if (!isOneOf(mode, Mode)) unknown('mode', mode);
   if (!isOneOf(cipher, Cipher)) unknown('cipher', cipher);
-  if (!isOneOf(compression, Compression)) unknown('compression method', compression);
+  if (!isOneOf(compression, Compression)) unknown('compression', compression);
   if (chunkLog2 < CHUNK_LOG2_MIN || chunkLog2 > CHUNK_LOG2_MAX) bad(`chunk size 2^${chunkLog2}`);
-  if (!isOneOf(kdfId, Kdf)) unknown('key-derivation function', kdfId);
+  if (!isOneOf(kdfId, Kdf)) unknown('kdf', kdfId);
   validateKeySources(keySources, kdfId);
   const kdf: KdfParams = { kdf: kdfId, p1: dv.getUint32(20), p2: dv.getUint32(24), p3: dv.getUint32(28) };
   validateKdfParams(kdf);
@@ -201,7 +197,7 @@ export function parseHeader(b: Bytes): Header {
     const len = dv.getUint32(off + 2);
     off += EXT_RECORD_OVERHEAD;
     if (len > H - off) bad('extension runs past the header');
-    if (type !== ExtType.EncryptedName) unknown('header extension', type);
+    if (type !== ExtType.EncryptedName) unknown('extension', type);
     if (encryptedName) bad('duplicate encrypted-name extension');
     if (len < NAME_EXT_MIN || len > NAME_EXT_MAX) bad('encrypted name length');
     encryptedName = copy(off, len);
@@ -224,11 +220,10 @@ export function parseHeader(b: Bytes): Header {
   };
 }
 
-/** Plain-language summary of a header for read-only display in the UI. */
 export interface HeaderSummary {
   readonly mode: 'file' | 'archive' | 'named-file';
   readonly cipher: 'AES-256-GCM' | 'XChaCha20-Poly1305';
-  readonly kdf: string;
+  readonly kdf: KdfParams;
   readonly needsPassphrase: boolean;
   readonly needsKeyFile: boolean;
   readonly needsRawKey: boolean;
@@ -237,19 +232,10 @@ export interface HeaderSummary {
 }
 
 export function describeHeader(h: Header): HeaderSummary {
-  const k = h.kdf;
-  const kdf =
-    k.kdf === Kdf.Argon2id
-      ? `Argon2id · ${Math.round(k.p1 / 1024)} MiB · t=${k.p2} · p=${k.p3}`
-      : k.kdf === Kdf.Scrypt
-        ? `scrypt · N=2^${k.p1} · r=${k.p2} · p=${k.p3}`
-        : k.kdf === Kdf.Pbkdf2Sha256
-          ? `PBKDF2-SHA-256 · ${k.p1.toLocaleString('en')} iterations`
-          : 'none';
   return {
     mode: h.mode === Mode.File ? 'file' : h.mode === Mode.Archive ? 'archive' : 'named-file',
     cipher: h.cipher === Cipher.Aes256Gcm ? 'AES-256-GCM' : 'XChaCha20-Poly1305',
-    kdf,
+    kdf: h.kdf,
     needsPassphrase: (h.keySources & KeySource.Passphrase) !== 0,
     needsKeyFile: (h.keySources & KeySource.KeyFile) !== 0,
     needsRawKey: (h.keySources & KeySource.RawKey) !== 0,

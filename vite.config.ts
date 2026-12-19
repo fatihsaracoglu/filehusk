@@ -22,12 +22,7 @@ function publicFiles(dir = 'public'): string[] {
   return out.filter((f) => !NOT_PRECACHED.has(f));
 }
 
-/**
- * Compile src/sw/sw.ts into one classic script at /sw.js. A classic (not
- * module) service worker is needed because Firefox and older Safari do not
- * support module service workers. Served on the fly in dev (no offline
- * cache there), emitted in builds with the list of files to precache.
- */
+/** One classic script at /sw.js: Firefox and older Safari do not support module service workers. */
 function serviceWorker(): Plugin {
   const bundle = async (minify: boolean, precache: readonly string[] = [], version = 'dev'): Promise<string> => {
     const out = await build({
@@ -79,13 +74,7 @@ function serviceWorker(): Plugin {
   };
 }
 
-/**
- * Security headers (tools/security-headers.ts):
- *  - the CSP as a <meta> tag in production builds, for hosts that can't set
- *    headers (the dev server needs inline scripts for hot reload, so not there);
- *  - a `_headers` file for Netlify / Cloudflare Pages;
- *  - the same headers on `vite preview`, which the E2E tests run against.
- */
+/** The CSP as a <meta> tag and a `_headers` file in builds, and the same headers on `vite preview`. Not in dev: hot reload needs inline scripts. */
 function securityHeaders(): Plugin {
   return {
     name: 'filehusk-security-headers',

@@ -1,4 +1,3 @@
-/** A deliberately small icon set: 16 px, 1.5 px stroke, currentColor. */
 import type { ReactNode } from 'react';
 
 function Svg({ children, className }: { children: ReactNode; className?: string | undefined }) {
@@ -61,6 +60,12 @@ export const EyeOffIcon = ({ className }: P) => (
     <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" />
     <circle cx="8" cy="8" r="2" />
     <path d="m2.5 2.5 11 11" />
+  </Svg>
+);
+export const GlobeIcon = ({ className }: P) => (
+  <Svg className={className}>
+    <circle cx="8" cy="8" r="6.25" />
+    <path d="M1.75 8h12.5M8 1.75c1.8 1.7 2.7 3.8 2.7 6.25S9.8 12.55 8 14.25C6.2 12.55 5.3 10.45 5.3 8S6.2 3.45 8 1.75Z" />
   </Svg>
 );
 export const FolderIcon = ({ className }: P) => (
@@ -128,11 +133,6 @@ export const Mark = () => (
   </svg>
 );
 
-/**
- * The mark acting out a running job: encrypting clears the writing off the
- * page and closes the leaf over its corner, decrypting plays that backwards,
- * and verifying sends an outline of the leaf outwards. At rest it is the mark.
- */
 export const JobMark = ({ kind }: { kind: 'encrypt' | 'decrypt' | 'verify' }) => (
   <svg className={`mark job-mark job-${kind}`} width="40" height="40" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
     <rect width="512" height="512" rx="112" fill="currentColor" />

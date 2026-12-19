@@ -11,7 +11,7 @@ import type { CalibratedEvent, CredentialRefs, FileRef, FromWorker, JobRequest, 
 const PROGRESS_INTERVAL_MS = 100;
 
 export function serializeError(e: VaultError): SerializedError {
-  return e.detail ? { code: e.code, message: e.message, detail: e.detail } : { code: e.code, message: e.message };
+  return e.detail ? { code: e.code, text: e.text, detail: e.detail } : { code: e.code, text: e.text };
 }
 
 function toInputs(files: readonly FileRef[]): InputFile[] {
@@ -69,7 +69,6 @@ async function* run(job: JobRequest, onProgress: (d: number, t: number) => void)
   }
 }
 
-/** Serve exactly one job on `port`. */
 export function serve(port: PortLike): void {
   let events: AsyncGenerator<JobEvent | CalibratedEvent> | null = null;
   let lastProgress = 0;

@@ -1,18 +1,9 @@
 /**
- * Performance check: one large file through the real UI of the production
- * build, in Chromium, on the File System Access tier (the tier that large
- * files need).
+ * Encrypts, verifies and decrypts one large file through the production build in
+ * Chromium, and measures throughput and peak memory, which must stay flat.
  *
- * The native pickers are stood in by the origin-private file system (as in
- * the E2E tests); the input file is a real file on disk chosen through the
- * file input, so it is read from disk exactly as a user's file would be.
- *
- * Measures encrypt, verify and decrypt throughput (wall clock from the click
- * to the result, so it includes Argon2id), and the peak memory of the
- * browser's processes, which must stay flat however large the file is.
- *
- * Usage: npm run perf                     (1 GiB)
- *        FILEHUSK_PERF_MB=10240 npm run perf (the 10 GB target)
+ * Usage: npm run perf                        (1 GiB)
+ *        FILEHUSK_PERF_MB=10240 npm run perf (10 GiB)
  */
 import { chromium, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -37,7 +28,6 @@ async function makeInput(path: string, mib: number) {
   await new Promise<void>((r, j) => out.end((e?: Error | null) => (e ? j(e) : r())));
 }
 
-/** Private memory (MB) of every process of Playwright's Chromium, summed. Windows, macOS and Linux. */
 function browserMemoryMB(): number {
   try {
     if (process.platform === 'win32') {

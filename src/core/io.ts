@@ -46,12 +46,10 @@ export function toReadable(gen: AsyncIterable<Uint8Array>): ReadableStream<Uint8
   );
 }
 
-/** Pull-based byte reader with exact reads, used for headers and tar blocks. */
 export class BufferedReader {
   readonly #it: AsyncIterator<Uint8Array>;
   #buf: Uint8Array = new Uint8Array(0);
   #eof = false;
-  /** Total bytes handed out so far. */
   consumed = 0;
 
   constructor(src: ByteSource) {
@@ -69,7 +67,6 @@ export class BufferedReader {
     return true;
   }
 
-  /** Read exactly n bytes, or fewer only at end of input. */
   async readUpTo(n: number): Promise<Bytes> {
     while (this.#buf.length < n && (await this.#fill()));
     const take = Math.min(n, this.#buf.length);
@@ -79,7 +76,6 @@ export class BufferedReader {
     return out;
   }
 
-  /** Read up to n bytes but return as soon as anything is available. */
   async readSome(n: number): Promise<Bytes> {
     if (this.#buf.length === 0) await this.#fill();
     return this.readUpTo(Math.min(n, this.#buf.length));
@@ -91,7 +87,6 @@ export class BufferedReader {
     return out;
   }
 
-  /** Everything not yet read. */
   async *rest(): AsyncGenerator<Uint8Array, void, undefined> {
     if (this.#buf.length) {
       const b = this.#buf;
@@ -165,7 +160,6 @@ export async function* blocks(src: AsyncIterable<Uint8Array>, size: number): Asy
   yield { data: cur.slice(0, fill), last: true };
 }
 
-/** Pipe bytes through a CompressionStream/DecompressionStream. */
 export function transform(
   src: AsyncIterable<Uint8Array>,
   ts: TransformStream<Uint8Array, Uint8Array>,
@@ -197,6 +191,6 @@ export async function* inflate(src: AsyncIterable<Uint8Array>): AsyncGenerator<U
   } catch (e) {
     if (upstream !== null) throw upstream;
     if (e instanceof VaultError) throw e;
-    throw new VaultError('DECOMPRESSION_FAILED', 'The decrypted data could not be decompressed.');
+    throw new VaultError('DECOMPRESSION_FAILED', ['decompression']);
   }
 }

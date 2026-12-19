@@ -1,14 +1,8 @@
-/**
- * Download sinks for browsers without File System Access (Firefox, Safari).
- * Downloads cannot hold folders, so files are saved by name only; the UI
- * steers folder jobs to the single-archive mode in these browsers.
- */
 import { type FileWriter, type OutputSink, sanitizeName, type SinkReport, type WrittenFile } from './sink';
 import { openStreamDownload, type ServiceWorkerEndpoint, type StreamDownloadOptions } from './stream-download';
 
 const leaf = (path: string) => sanitizeName(path.split('/').pop() ?? path);
 
-/** Streams each output file as its own download through the service worker. */
 export class StreamDownloadSink implements OutputSink {
   readonly kind = 'stream-download' as const;
   readonly folders = false;

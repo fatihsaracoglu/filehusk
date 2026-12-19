@@ -1,11 +1,7 @@
 /**
- * File System Access sinks (Chromium): stream into a folder or a single file
- * the user picked. Writes go through createWritable(), whose swap file is only
- * committed on close() and discarded on abort().
- *
- * Never overwrites: every file gets a name that does not exist yet. Output of
- * more than one file goes into a new subfolder, so nothing mixes with what was
- * already there.
+ * File System Access sinks. createWritable() only commits on close() and
+ * discards on abort(). Existing files are never overwritten: every file gets a
+ * free name, and several files go into a new subfolder.
  */
 import { VaultError } from '../core/errors';
 import { type FileWriter, numbered, type OutputSink, sanitizeName, type SinkReport, type WrittenFile } from './sink';
@@ -25,7 +21,7 @@ async function exists(dir: FileSystemDirectoryHandle, name: string): Promise<boo
     return true;
   } catch (e) {
     if (isBadName(e)) throw e;
-    if (!isNotFound(e)) return true; // e.g. TypeMismatchError: something else has that name
+    if (!isNotFound(e)) return true;
   }
   try {
     await dir.getDirectoryHandle(name);
@@ -36,7 +32,6 @@ async function exists(dir: FileSystemDirectoryHandle, name: string): Promise<boo
   }
 }
 
-/** First name in [name, name (2), name (3), …] that is free, sanitising if the OS rejects it. */
 async function freeName(dir: FileSystemDirectoryHandle, name: string, isDir: boolean): Promise<string> {
   let base = name;
   try {
@@ -50,19 +45,17 @@ async function freeName(dir: FileSystemDirectoryHandle, name: string, isDir: boo
     const candidate = numbered(base, n, isDir);
     if (!(await exists(dir, candidate))) return candidate;
   }
-  throw new VaultError('INTERNAL', 'Could not find a free file name.');
+  throw new VaultError('INTERNAL', ['noFreeName']);
 }
 
 interface Created {
   readonly parent: FileSystemDirectoryHandle;
   readonly name: string;
   readonly depth: number;
-  /** For folders: the job path, to drop it from the handle cache on discard. */
   readonly jobPath?: string;
 }
 
 export interface DirectorySinkOptions {
-  /** Put everything in a new subfolder with (a free variant of) this name. */
   readonly subfolder?: string | undefined;
 }
 
@@ -72,7 +65,6 @@ export class DirectorySink implements OutputSink {
   readonly #root: FileSystemDirectoryHandle;
   readonly #subfolderName: string | undefined;
   #base: Promise<{ dir: FileSystemDirectoryHandle; name: string | undefined }> | null = null;
-  /** Directory handles by job path, so each folder is resolved once. */
   readonly #dirs = new Map<string, { handle: FileSystemDirectoryHandle; as: string }>();
   readonly #createdFiles = new Map<number, Created[]>();
   readonly #createdDirs = new Map<number, Created[]>();
@@ -203,7 +195,6 @@ export class DirectorySink implements OutputSink {
 
   async abort(): Promise<void> {
     for (const unit of [...this.#createdFiles.keys(), ...this.#createdDirs.keys()]) await this.discardUnit(unit);
-    // Remove the fresh subfolder too, if nothing committed ended up in it.
     if (this.#base && this.#written.length === 0) {
       const base = await this.#base.catch(() => null);
       if (base?.name) await this.#root.removeEntry(base.name).catch(() => {});
@@ -211,7 +202,6 @@ export class DirectorySink implements OutputSink {
   }
 }
 
-/** A single file chosen with showSaveFilePicker. Accepts exactly one output file. */
 export class SaveFileSink implements OutputSink {
   readonly kind = 'save-file' as const;
   readonly folders = false;
@@ -225,11 +215,11 @@ export class SaveFileSink implements OutputSink {
   }
 
   async dir(): Promise<void> {
-    throw new VaultError('INVALID_OPTIONS', 'A single save target cannot hold folders. Choose a folder instead.');
+    throw new VaultError('INVALID_OPTIONS', ['technical', 'A single save target cannot hold folders. Choose a folder instead.']);
   }
 
   async openFile(_unit: number, path: string): Promise<FileWriter> {
-    if (this.#used) throw new VaultError('INVALID_OPTIONS', 'This job writes more than one file. Choose a folder instead.');
+    if (this.#used) throw new VaultError('INVALID_OPTIONS', ['technical', 'This job writes more than one file. Choose a folder instead.']);
     this.#used = true;
     const ws = await this.#handle.createWritable({ keepExistingData: false });
     this.#pending = { path, as: this.#handle.name };

@@ -11,7 +11,6 @@ export function encodeKey(key: Uint8Array): string {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** Returns the key bytes, or null if the text is not a well-formed 256-bit key. */
 export function parseKey(text: string): Uint8Array<ArrayBuffer> | null {
   const s = text.replace(/\s+/g, '');
   if (/^[0-9a-fA-F]{64}$/.test(s)) {

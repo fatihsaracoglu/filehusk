@@ -30,7 +30,6 @@ interface Sink {
   notices: JobEvent[];
 }
 
-/** A sink that follows the fail-closed rule: discard everything from a failed unit. */
 async function drain(events: AsyncIterable<JobEvent>): Promise<Sink> {
   const s: Sink = {
     files: new Map(),
@@ -102,7 +101,6 @@ const opts = (o: Partial<EncryptJobOptions> = {}): EncryptJobOptions => ({
 
 const pw = () => ({ passphrase: passphraseBytes('job pass') });
 
-/** Wrap an existing tar in an ARCHIVE vault (used to read a delivered .tar back). */
 async function reencryptAsArchive(tar: Uint8Array): Promise<Uint8Array> {
   return encryptBytes(tar, pw(), { mode: Mode.Archive, kdf: FAST_KDF.pbkdf2 });
 }
@@ -146,7 +144,7 @@ describe('archive layout', () => {
   it('a corrupted archive yields no files at all (fail closed)', async () => {
     const enc = await drain(runEncrypt(tree(), [], opts(), pw()));
     const v = enc.files.get('docs.filehusk')!.slice();
-    v[v.length - 20]! ^= 1; // last chunk, after earlier entries have been extracted
+    v[v.length - 20]! ^= 1;
     const dec = await drain(runDecrypt([input('docs.filehusk', v)], pw(), { verify: false }));
     expect(dec.failed.get(0)?.code).toBe('CHUNK_AUTH_FAILED');
     expect(dec.files.size).toBe(0);
@@ -156,7 +154,6 @@ describe('archive layout', () => {
     const enc = await drain(runEncrypt(tree(), ['docs/empty'], opts(), pw()));
     const dec = await drain(runDecrypt(asInputs(enc.files), pw(), { verify: false, extractArchives: false }));
     expect([...dec.files.keys()]).toEqual(['docs.tar']);
-    // The .tar is the exact archive payload: read it back and compare entries.
     const back = await drain(
       runDecrypt(
         asInputs(new Map([['x.filehusk', await reencryptAsArchive(dec.files.get('docs.tar')!)]])),
@@ -219,7 +216,6 @@ describe('per-file layout', () => {
     );
     for (const name of enc.files.keys()) expect(name).toMatch(/^[a-z2-7]{26}\.filehusk$/);
     expect(enc.dirs.size).toBe(0);
-    // Only the truly empty folder is lost; docs/sub still holds a file.
     expect(enc.notices).toEqual([{ t: 'notice', notice: 'empty-dirs-not-kept', count: 1 }]);
     const dec = await drain(runDecrypt(asInputs(enc.files), pw(), { verify: false }));
     expect([...dec.files.keys()].sort()).toEqual(tree().map((f) => f.path).sort());

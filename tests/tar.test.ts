@@ -56,7 +56,7 @@ async function expectArchiveError(tar: Uint8Array, code = 'ARCHIVE_INVALID') {
 describe('tar round trip', () => {
   it('files, empty files, empty folders, deep folders, Unicode and long names', async () => {
     const deep = Array.from({ length: 60 }, (_, i) => `d${i}`).join('/');
-    const longName = 'ü'.repeat(1000) + '.txt'; // 2004 bytes, needs pax
+    const longName = 'ü'.repeat(1000) + '.txt';
     const entries = [
       dir('empty'),
       dir('photos'),
@@ -66,7 +66,7 @@ describe('tar round trip', () => {
       file('exactly-512.bin', pattern(512, 2)),
       file(`${deep}/leaf.txt`, pattern(3, 3)),
       file(longName, pattern(100, 4)),
-      file(`${'a'.repeat(150)}/${'b'.repeat(99)}`, pattern(10, 5)), // fits ustar prefix+name
+      file(`${'a'.repeat(150)}/${'b'.repeat(99)}`, pattern(10, 5)),
       file('emoji 🦆/r\u00e9sum\u00e9.pdf', pattern(70_000, 6)),
     ];
     const tar = await collect(tarWriter(entries));
@@ -155,7 +155,7 @@ describe('tar reader rejects', () => {
   it('data after the end marker, a lone zero block, and a short stream', async () => {
     const a = await one(file('x', pattern(4)));
     await expectArchiveError(concat(a, new Uint8Array([1])));
-    await expectArchiveError(a.subarray(0, 1024 + 511)); // ends inside the end marker
+    await expectArchiveError(a.subarray(0, 1024 + 511));
     await expectArchiveError(concat(a.subarray(0, 1024), new Uint8Array(512), pattern(512)));
   });
 });

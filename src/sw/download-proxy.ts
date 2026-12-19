@@ -15,7 +15,6 @@
  */
 
 export const DOWNLOAD_PATH = '__filehusk_dl__/';
-/** A registration that is never fetched is dropped after this long. */
 export const REGISTRATION_TTL_MS = 60_000;
 
 export type PortToPage =
@@ -80,14 +79,13 @@ export function createDownloadProxy(now: () => number = Date.now) {
     return 'registered';
   }
 
-  /** Returns a Response for our download URLs, or null to let the request through untouched. */
   function handleFetch(url: URL, scope: string): Response | null {
     const prefix = new URL(DOWNLOAD_PATH, scope).pathname;
     if (!url.pathname.startsWith(prefix)) return null;
     const id = url.pathname.slice(prefix.length);
     const entry = pending.get(id);
     if (!entry) return new Response('This download link has expired.', { status: 404 });
-    pending.delete(id); // one shot
+    pending.delete(id);
     const { port } = entry;
 
     let next: ((m: PortToSw) => void) | null = null;
@@ -140,7 +138,6 @@ export function createDownloadProxy(now: () => number = Date.now) {
           });
         },
         cancel() {
-          // The user cancelled the download in the browser.
           if (finished) return;
           port.postMessage({ type: 'cancelled' } satisfies PortToPage);
           finish();

@@ -1,5 +1,5 @@
 /**
- * Theme preference. This is the only thing Filehusk keeps in localStorage.
+ * Theme preference. Only this and the language are kept in localStorage.
  * public/theme-init.js applies it before first paint.
  */
 export type ThemePref = 'system' | 'light' | 'dark';
@@ -28,5 +28,3 @@ export function applyTheme(t: ThemePref): void {
 }
 
 export const nextTheme = (t: ThemePref): ThemePref => (t === 'system' ? 'light' : t === 'light' ? 'dark' : 'system');
-
-export const themeLabel = (t: ThemePref) => (t === 'system' ? 'Auto' : t === 'light' ? 'Light' : 'Dark');

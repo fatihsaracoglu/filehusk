@@ -1,15 +1,19 @@
 import { useState } from 'react';
+import { Kdf, type KdfParams } from '../core/constants';
 import type { HeaderSummary } from '../core/header';
 import { buildTree, type Selection, totals, type TreeNode } from '../io/selection';
-import { formatBinary, formatBytes, plural } from './format';
+import { errorText, msg } from '../i18n';
+import type { Credential } from '../i18n/en';
+import { formatBinary, formatBytes } from './format';
 import { AlertIcon, ChevronIcon, CloseIcon, FileIcon, FolderIcon, InfoIcon, PlusIcon, TrayIcon } from './icons';
 import type { VaultInfo } from './plan';
 import { StepHead } from './Step';
 
 export interface Notice {
-  readonly text: string;
+  /** A function, so that switching the language changes it too. */
+  readonly text: () => string;
   readonly tone: 'info' | 'warn';
-  readonly action?: { readonly label: string; readonly run: () => void } | undefined;
+  readonly action?: { readonly label: () => string; readonly run: () => void } | undefined;
 }
 
 interface Props {
@@ -30,11 +34,26 @@ interface Props {
 
 const PAGE = 500;
 
+function kdfShort(k: KdfParams): string {
+  switch (k.kdf) {
+    case Kdf.Argon2id:
+      return `Argon2id ${formatBinary(k.p1 * 1024)}`;
+    case Kdf.Scrypt:
+      return `scrypt N=2^${k.p1}`;
+    case Kdf.Pbkdf2Sha256:
+      return msg.kdf.pbkdf2(k.p1);
+    default:
+      return '';
+  }
+}
+
 function describe(s: HeaderSummary): string {
-  const what = s.mode === 'archive' ? 'Archive' : s.mode === 'named-file' ? 'File, name hidden' : 'File';
-  const needs = [s.needsPassphrase && 'passphrase', s.needsKeyFile && 'key file', s.needsRawKey && 'generated key'].filter(Boolean).join(' + ');
-  const kdf = s.kdf === 'none' ? '' : ` · ${s.kdf.split(' · ').slice(0, 2).join(' ')}`;
-  return `${what} · ${s.cipher}${kdf} · ${formatBinary(s.chunkSize)} chunks${s.compressed ? ' · compressed' : ''} · needs ${needs}`;
+  const needs: Credential[] = [];
+  if (s.needsPassphrase) needs.push('passphrase');
+  if (s.needsKeyFile) needs.push('keyFile');
+  if (s.needsRawKey) needs.push('rawKey');
+  const t = msg.files;
+  return [t.kinds[s.mode], s.cipher, kdfShort(s.kdf), t.chunks(formatBinary(s.chunkSize)), s.compressed && t.compressed, t.needs(needs)].filter(Boolean).join(' · ');
 }
 
 export function FilePanel(p: Props) {
@@ -55,7 +74,6 @@ export function FilePanel(p: Props) {
     return (
       <ul className="tree" role="list">
         {shown.map((c, i) => {
-          // Rows land one after another; past the first dozen they arrive together.
           const style = { '--depth': depth, '--i': Math.min(i, 12) } as React.CSSProperties;
           if (c.kind === 'dir') {
             const expanded = isOpen(c, depth);
@@ -68,9 +86,9 @@ export function FilePanel(p: Props) {
                     <span className="name">{c.name}</span>
                   </button>
                   <span className="meta num">
-                    {c.fileCount ? `${plural(c.fileCount, 'file')} · ${formatBytes(c.size)}` : 'empty'}
+                    {c.fileCount ? `${msg.files.count(c.fileCount)} · ${formatBytes(c.size)}` : msg.files.empty}
                   </span>
-                  <button type="button" className="remove" aria-label={`Remove folder ${c.name}`} onClick={() => p.onRemove(c.path)}>
+                  <button type="button" className="remove" aria-label={msg.files.removeFolder(c.name)} onClick={() => p.onRemove(c.path)}>
                     <CloseIcon />
                   </button>
                 </div>
@@ -90,13 +108,13 @@ export function FilePanel(p: Props) {
                     <span className="name">{c.name}</span>
                     {p.mode === 'decrypt' && (
                       <span className={`sub${vi?.state === 'error' ? ' sub-bad' : ''}`}>
-                        {!vi ? 'Reading header…' : vi.state === 'ok' ? describe(vi.summary) : vi.message}
+                        {!vi ? msg.files.readingHeader : vi.state === 'ok' ? describe(vi.summary) : errorText(vi.error)}
                       </span>
                     )}
                   </span>
                 </span>
                 <span className="meta num">{formatBytes(c.size)}</span>
-                <button type="button" className="remove" aria-label={`Remove ${c.name}`} onClick={() => p.onRemove(c.path)}>
+                <button type="button" className="remove" aria-label={msg.files.remove(c.name)} onClick={() => p.onRemove(c.path)}>
                   <CloseIcon />
                 </button>
               </div>
@@ -107,7 +125,7 @@ export function FilePanel(p: Props) {
           <li>
             <div className="row" style={{ '--depth': depth } as React.CSSProperties}>
               <button type="button" className="link more" onClick={() => setMore((s) => new Set(s).add(node.path))}>
-                Show {plural(all.length - shown.length, 'more item')}
+                {msg.files.showMore(all.length - shown.length)}
               </button>
             </div>
           </li>
@@ -120,11 +138,11 @@ export function FilePanel(p: Props) {
     <>
       <button type="button" id="add-files" className={primary ? 'btn btn-primary' : 'btn'} onClick={p.onAddFiles} aria-keyshortcuts="Control+O Meta+O">
         <PlusIcon />
-        Add files
+        {msg.files.add}
       </button>
       <button type="button" className="btn" onClick={p.onAddFolder}>
         <FolderIcon />
-        Add folder
+        {msg.files.addFolder}
       </button>
     </>
   );
@@ -134,9 +152,9 @@ export function FilePanel(p: Props) {
       <StepHead
         n={1}
         id="files-h"
-        title={p.mode === 'encrypt' ? 'Files to encrypt' : 'Files to decrypt'}
+        title={p.mode === 'encrypt' ? msg.files.encryptTitle : msg.files.decryptTitle}
         done={p.done}
-        meta={!empty && `${plural(t.files, 'file')} · ${formatBytes(t.bytes)}`}
+        meta={!empty && `${msg.files.count(t.files)} · ${formatBytes(t.bytes)}`}
       />
 
       <div className="step-body">
@@ -147,12 +165,12 @@ export function FilePanel(p: Props) {
                 <p key={i} className={`notice notice-${n.tone}`}>
                   {n.tone === 'warn' ? <AlertIcon /> : <InfoIcon />}
                   <span>
-                    {n.text}
+                    {n.text()}
                     {n.action && (
                       <>
                         {' '}
                         <button type="button" className="link" onClick={n.action.run}>
-                          {n.action.label}
+                          {n.action.label()}
                         </button>
                       </>
                     )}
@@ -160,7 +178,7 @@ export function FilePanel(p: Props) {
                 </p>
               ))}
             </div>
-            <button type="button" className="icon-btn notices-close" aria-label="Dismiss messages" title="Dismiss" onClick={p.onDismissNotices}>
+            <button type="button" className="icon-btn notices-close" aria-label={msg.files.dismissAll} title={msg.files.dismiss} onClick={p.onDismissNotices}>
               <CloseIcon />
             </button>
           </div>
@@ -171,13 +189,13 @@ export function FilePanel(p: Props) {
             <span className="drop-icon" aria-hidden="true">
               <TrayIcon />
             </span>
-            <p className="drop-title">Drop files or folders here</p>
+            <p className="drop-title">{msg.files.dropHere}</p>
             <p className="drop-sub">
-              {p.mode === 'encrypt' ? 'They are read on this device and never uploaded.' : 'Add .filehusk files. Filehusk reads their headers to see what they need.'}
+              {p.mode === 'encrypt' ? msg.files.dropEncrypt : msg.files.dropDecrypt}
             </p>
             <div className="drop-actions">{addButtons(true)}</div>
             <p className="drop-kbd">
-              or press <kbd>Ctrl</kbd> / <kbd>⌘</kbd> <kbd>O</kbd>
+              {msg.files.orPress} <kbd>Ctrl</kbd> / <kbd>⌘</kbd> <kbd>O</kbd>
             </p>
             {p.problem && <p className="field-error">{p.problem}</p>}
           </div>
@@ -189,11 +207,11 @@ export function FilePanel(p: Props) {
               <span className="spacer" />
               {unreadable > 0 && (
                 <button type="button" className="btn btn-danger-quiet" onClick={p.onRemoveUnreadable}>
-                  Remove {plural(unreadable, 'unreadable file')}
+                  {msg.files.removeUnreadable(unreadable)}
                 </button>
               )}
               <button type="button" className="btn btn-quiet" onClick={p.onClear}>
-                Clear
+                {msg.clear}
               </button>
             </div>
           </>

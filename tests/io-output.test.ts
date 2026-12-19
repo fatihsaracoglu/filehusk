@@ -14,9 +14,8 @@ import type { FileRef } from '../src/worker/protocol';
 import { asDir, enc, FakeDir, fakeJob } from './fakes';
 import { FAST_KDF, pattern } from './helpers';
 
-const err = (code: VaultError['code'] = 'CHUNK_AUTH_FAILED') => new VaultError(code, 'bad');
+const err = (code: VaultError['code'] = 'CHUNK_AUTH_FAILED') => new VaultError(code, ['technical', 'bad']);
 
-// A decrypt-like event stream: unit 0 = archive with 2 files, unit 1 = single file.
 const twoUnits = (failUnit0At?: 'second-file'): ClientEvent[] => [
   { t: 'unit-start', unit: 0, label: 'a.filehusk', bytes: 1 },
   { t: 'dir', unit: 0, path: 'docs' },
@@ -102,10 +101,10 @@ describe('DirectorySink + pipeJob', () => {
 
   it('a cancelled job removes the uncommitted unit and the empty subfolder', async () => {
     const root = new FakeDir('out');
-    const events = twoUnits().slice(0, 5); // stops inside unit 0
+    const events = twoUnits().slice(0, 5);
     const job = fakeJob(events);
     const r = await pipeJob(
-      { events: (async function* () { yield* job.events; throw new VaultError('CANCELLED', 'cancelled'); })(), cancel: job.cancel },
+      { events: (async function* () { yield* job.events; throw new VaultError('CANCELLED', ['cancelled']); })(), cancel: job.cancel },
       new DirectorySink(asDir(root), { subfolder: 'Result' }),
     );
     expect(r.stopped?.code).toBe('CANCELLED');
@@ -132,7 +131,6 @@ describe('BlobDownloadSink', () => {
 describe('streamed download (page ⇄ service-worker proxy)', () => {
   const SCOPE = 'https://filehusk.test/app/';
 
-  /** Wire the page side to an in-process proxy; the trigger "downloads" by reading the Response. */
   function rig() {
     const proxy = createDownloadProxy();
     const downloads: { url: string; res: Response; body: Promise<Uint8Array> }[] = [];
@@ -153,7 +151,7 @@ describe('streamed download (page ⇄ service-worker proxy)', () => {
           parts.push(r.value);
         }
       })();
-      body.catch(() => {}); // tests that expect a failure await it themselves
+      body.catch(() => {});
       downloads.push({ url, res, body });
       return () => {};
     };
@@ -186,7 +184,6 @@ describe('streamed download (page ⇄ service-worker proxy)', () => {
     const w = await openStreamDownload(sw, 'x.bin', {
       trigger: (url) => {
         const reader = proxy.handleFetch(new URL(url), SCOPE)!.body!.getReader();
-        // Take one chunk, then cancel, like a user pressing Cancel in the downloads bar.
         void reader.read().then(() => reader.cancel());
         return () => {};
       },
@@ -266,7 +263,6 @@ describe('streamed download (page ⇄ service-worker proxy)', () => {
     ]);
     const r = await pipeJob(job, new StreamDownloadSink(sw, { trigger }));
     expect(r.stopped).toBeNull();
-    // Only the empty file downloads; the failed one was never offered.
     expect(downloads).toHaveLength(1);
     expect(await text(await downloads[0]!.body)).toBe('');
   });
@@ -350,7 +346,6 @@ describe('end to end through the worker protocol into a folder', () => {
     for (const [p, data] of tree) expect(equalBytes(d.get(`Taxes (decrypted)/${p}`)!, data)).toBe(true);
     expect(d.has('Taxes (decrypted)/Taxes/empty/')).toBe(true);
 
-    // Tampered: nothing at all is left behind, not even the fresh subfolder.
     const bad = vault.slice();
     bad[bad.length - 5]! ^= 1;
     const before = [...out.dump().keys()];

@@ -13,7 +13,7 @@ import {
   rawCreds,
 } from './helpers';
 
-const C = 1 << 16; // smallest chunk size keeps the tests fast
+const C = 1 << 16;
 const SEALED = C + 16;
 const ciphers = [
   ['AES-256-GCM', Cipher.Aes256Gcm],
@@ -28,7 +28,7 @@ describe.each(ciphers)('round trip: %s', (_name, cipher) => {
     const pt = pattern(size, size + 1);
     const v = await encryptBytes(pt, rawCreds(), { cipher });
     const chunks = Math.max(1, Math.ceil(size / C));
-    expect(v.length).toBe(H + size + 16 * chunks); // no padding beyond the tags
+    expect(v.length).toBe(H + size + 16 * chunks);
     const out = await decryptBytes(v, rawCreds());
     expect(equalBytes(out.plaintext, pt)).toBe(true);
   });
@@ -69,7 +69,7 @@ describe.each(ciphers)('round trip: %s', (_name, cipher) => {
 
 describe.each(ciphers)('tampering is detected: %s', (_name, cipher) => {
   const H = fixedHeaderLength(cipher);
-  const pt = pattern(3 * C + 500, 7); // 4 chunks: 3 full + 1 partial
+  const pt = pattern(3 * C + 500, 7);
 
   it('wrong key → WRONG_KEY_OR_HEADER_MODIFIED, nothing released', async () => {
     const v = await encryptBytes(pt, rawCreds(), { cipher });
@@ -105,7 +105,7 @@ describe.each(ciphers)('tampering is detected: %s', (_name, cipher) => {
   it('nonce-prefix tampering fails at chunk 1', async () => {
     const v = await encryptBytes(pt, rawCreds(), { cipher });
     const t = v.slice();
-    t[H - 1]! ^= 0x80; // last byte of nonce_prefix
+    t[H - 1]! ^= 0x80;
     const { error, released } = await decryptExpectingError(t, rawCreds());
     expect(error.code).toBe('CHUNK_AUTH_FAILED');
     expect(error.detail).toEqual({ chunk: 0, total: 4 });
@@ -234,7 +234,7 @@ describe.each(ciphers)('tampering is detected: %s', (_name, cipher) => {
   it('encrypted name tampering → rejected', async () => {
     const v = await encryptBytes(pattern(10), rawCreds(), { cipher, mode: Mode.NamedFile, path: 'a/b.txt' });
     const t = v.slice();
-    t[H + 6]! ^= 1; // first byte of the encrypted name
+    t[H + 6]! ^= 1;
     expect((await decryptExpectingError(t, rawCreds())).error.code).toBe('WRONG_KEY_OR_HEADER_MODIFIED');
   });
 

@@ -8,7 +8,7 @@
  * and memory stays flat however fast the producer is.
  */
 import type { Cipher, Compression, Kdf, KdfParams } from '../core/constants';
-import type { ErrorCode, ChunkErrorDetail } from '../core/errors';
+import type { ChunkErrorDetail, ErrorCode, ErrorText } from '../core/errors';
 import type { JobEvent, Layout } from '../core/jobs';
 
 export interface FileRef {
@@ -20,7 +20,6 @@ export interface FileRef {
 /** Secrets as transferable bytes; the sender's buffers are detached on send. */
 export interface CredentialRefs {
   readonly passphrase?: Uint8Array<ArrayBuffer> | undefined;
-  /** The key file itself; it is hashed inside the worker. */
   readonly keyFile?: Blob | undefined;
   readonly rawKey?: Uint8Array<ArrayBuffer> | undefined;
 }
@@ -45,19 +44,16 @@ export interface EncryptRequest {
 export interface DecryptRequest {
   readonly kind: 'decrypt' | 'verify';
   readonly files: readonly FileRef[];
-  /** false: deliver ARCHIVE vaults as one .tar instead of extracting (download outputs). */
   readonly extractArchives?: boolean;
   readonly credentials: CredentialRefs;
 }
 
 export interface InspectRequest {
-  /** Read headers only (auto-detect / show detected settings). No secrets. */
   readonly kind: 'inspect';
   readonly files: readonly FileRef[];
 }
 
 export interface CalibrateRequest {
-  /** Benchmark a KDF on this device (no secrets involved). */
   readonly kind: 'calibrate';
   readonly kdf: Exclude<Kdf, 0>;
   readonly targetMs: number;
@@ -65,7 +61,6 @@ export interface CalibrateRequest {
 
 export type JobRequest = EncryptRequest | DecryptRequest | InspectRequest | CalibrateRequest;
 
-/** Result of a calibrate job; only ever produced by one. */
 export interface CalibratedEvent {
   readonly t: 'calibrated';
   readonly params: KdfParams;
@@ -74,11 +69,10 @@ export interface CalibratedEvent {
 
 export interface SerializedError {
   readonly code: ErrorCode;
-  readonly message: string;
+  readonly text: ErrorText;
   readonly detail?: ChunkErrorDetail | undefined;
 }
 
-/** JobEvent with VaultError flattened so it survives structured clone. */
 export type WireEvent =
   | Exclude<JobEvent, { t: 'unit-failed' }>
   | { readonly t: 'unit-failed'; readonly unit: number; readonly error: SerializedError }
@@ -92,7 +86,6 @@ export type FromWorker =
   | { readonly type: 'end' }
   | { readonly type: 'fatal'; readonly error: SerializedError };
 
-/** The part of MessagePort / DedicatedWorkerGlobalScope we use. */
 export interface PortLike {
   postMessage(message: unknown, transfer: Transferable[]): void;
   addEventListener(type: 'message', listener: (ev: MessageEvent) => void): void;

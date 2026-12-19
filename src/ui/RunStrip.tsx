@@ -1,4 +1,5 @@
 import { formatBytes, formatDuration, formatPercent, formatRate } from './format';
+import { msg } from '../i18n';
 import { AlertIcon, CheckIcon, JobMark } from './icons';
 import type { Plan } from './plan';
 import type { RunKind } from './run';
@@ -9,19 +10,16 @@ export interface JobView {
   readonly done: number;
   readonly total: number;
   readonly startedAt: number;
-  /** Smoothed bytes per second; 0 until known. */
   readonly rate: number;
   readonly unitLabel: string;
   readonly cancelling: boolean;
 }
 
-const VERB: Record<RunKind, string> = { encrypt: 'Encrypting', decrypt: 'Decrypting', verify: 'Verifying' };
-
 function phaseText(j: JobView): string {
-  if (j.cancelling) return 'Cancelling…';
-  if (j.phase === 'starting') return 'Starting…';
-  if (j.phase === 'deriving-key') return 'Deriving the key from your passphrase…';
-  return j.unitLabel ? `${VERB[j.kind]} ${j.unitLabel}` : `${VERB[j.kind]}…`;
+  if (j.cancelling) return msg.run.cancelling;
+  if (j.phase === 'starting') return msg.run.starting;
+  if (j.phase === 'deriving-key') return msg.run.derivingKey;
+  return j.unitLabel ? msg.run.workingOn(j.kind, j.unitLabel) : msg.run.working[j.kind];
 }
 
 function Progress({ job }: { job: JobView }) {
@@ -31,9 +29,9 @@ function Progress({ job }: { job: JobView }) {
   const eta = job.rate > 0 && elapsed > 1.5 && job.phase === 'processing' ? (job.total - job.done) / job.rate : null;
   const figures = [
     pct,
-    job.total ? `${formatBytes(job.done)} of ${formatBytes(job.total)}` : null,
+    job.total ? msg.run.doneOf(formatBytes(job.done), formatBytes(job.total)) : null,
     job.rate > 0 && job.phase === 'processing' ? formatRate(job.rate) : null,
-    eta !== null ? `${formatDuration(eta)} left` : null,
+    eta !== null ? msg.run.timeLeft(formatDuration(eta)) : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -47,7 +45,7 @@ function Progress({ job }: { job: JobView }) {
       <div
         className={`bar${job.phase === 'deriving-key' ? ' bar-busy' : ''}`}
         role="progressbar"
-        aria-label="Progress"
+        aria-label={msg.run.progress}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.floor(frac * 100)}
@@ -59,7 +57,6 @@ function Progress({ job }: { job: JobView }) {
   );
 }
 
-/** How the last job ended, shown until the next change or run. */
 export interface Outcome {
   readonly ok: boolean;
   readonly title: string;
@@ -78,9 +75,8 @@ interface Props {
 export function RunStrip({ mode, plan, attempted, job, outcome, onRun, onCancel }: Props) {
   const first = plan.problems[0];
   const ready = plan.problems.length === 0 ? ' ready' : '';
-  const shortcut = 'Ctrl+Enter or ⌘+Enter';
   return (
-    <section className={`run${job ? ' running' : ''}`} aria-label={mode === 'encrypt' ? 'Encrypt' : 'Decrypt'}>
+    <section className={`run${job ? ' running' : ''}`} aria-label={mode === 'encrypt' ? msg.encrypt : msg.decrypt}>
       {job ? (
         <Progress job={job} />
       ) : (
@@ -95,14 +91,14 @@ export function RunStrip({ mode, plan, attempted, job, outcome, onRun, onCancel 
             {plan.sentence}
           </p>
           {first && plan.sentence !== first.message && (
-            <p className={attempted ? 'run-problem field-error' : 'run-problem'}>To continue: {first.message}</p>
+            <p className={attempted ? 'run-problem field-error' : 'run-problem'}>{msg.run.toContinue(first.message)}</p>
           )}
         </div>
       )}
       <div className="run-actions">
         {job ? (
           <button type="button" className="btn btn-lg" onClick={onCancel} disabled={job.cancelling} aria-keyshortcuts="Escape" title="Esc">
-            Cancel
+            {msg.cancel}
           </button>
         ) : mode === 'encrypt' ? (
           <button
@@ -111,14 +107,14 @@ export function RunStrip({ mode, plan, attempted, job, outcome, onRun, onCancel 
             onClick={() => onRun('encrypt')}
             aria-describedby="run-summary"
             aria-keyshortcuts="Control+Enter Meta+Enter"
-            title={shortcut}
+            title={msg.run.shortcut}
           >
-            Encrypt
+            {msg.encrypt}
           </button>
         ) : (
           <>
             <button type="button" className="btn btn-lg" onClick={() => onRun('verify')}>
-              Verify only
+              {msg.verifyOnly}
             </button>
             <button
               type="button"
@@ -126,9 +122,9 @@ export function RunStrip({ mode, plan, attempted, job, outcome, onRun, onCancel 
               onClick={() => onRun('decrypt')}
               aria-describedby="run-summary"
               aria-keyshortcuts="Control+Enter Meta+Enter"
-              title={shortcut}
+              title={msg.run.shortcut}
             >
-              Decrypt
+              {msg.decrypt}
             </button>
           </>
         )}

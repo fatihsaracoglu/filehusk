@@ -1,7 +1,3 @@
-/**
- * The worker protocol, run over a Node MessageChannel. The browser uses a real
- * Worker with the same handler; that path is covered by the Playwright suite.
- */
 import { describe, expect, it } from 'vitest';
 import { concat, equalBytes } from '../src/core/bytes';
 import { Cipher, Compression, Kdf, PBKDF2_LIMITS } from '../src/core/constants';
@@ -74,7 +70,7 @@ describe('worker protocol', () => {
     const progress: number[] = [];
     const ep = channel();
     const enc = await collectOutputs(startJob(req, ep, (d) => progress.push(d)).events);
-    expect(pass.byteLength).toBe(0); // detached: moved to the worker, not copied
+    expect(pass.byteLength).toBe(0);
     expect(ep.terminated).toBe(true);
     expect(progress.at(-1)).toBe(300_000);
 

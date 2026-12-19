@@ -1,22 +1,7 @@
 import type { CSSProperties } from 'react';
+import { msg } from '../i18n';
 import { AlertIcon, CheckIcon, InfoIcon } from './icons';
-
-export type RowStatus = 'done' | 'verified' | 'failed' | 'stopped' | 'note';
-
-export interface ResultRow {
-  readonly status: RowStatus;
-  readonly name: string;
-  readonly detail: string;
-}
-
-export interface JobRecord {
-  readonly id: number;
-  readonly title: string;
-  readonly time: string;
-  readonly rows: readonly ResultRow[];
-}
-
-const WORD: Record<RowStatus, string> = { done: 'Done', verified: 'Intact', failed: 'Failed', stopped: 'Stopped', note: 'Note' };
+import { describeJob, type FinishedJob, type RowStatus } from './record';
 
 function StatusIcon({ s }: { s: RowStatus }) {
   if (s === 'done' || s === 'verified') return <CheckIcon />;
@@ -24,17 +9,17 @@ function StatusIcon({ s }: { s: RowStatus }) {
   return <AlertIcon />;
 }
 
-export function Results({ history, onClear }: { history: readonly JobRecord[]; onClear: () => void }) {
+export function Results({ history, onClear }: { history: readonly FinishedJob[]; onClear: () => void }) {
   if (history.length === 0) return null;
   return (
     <section className="results" aria-labelledby="results-h">
       <div className="results-head">
-        <h2 id="results-h">Recent activity</h2>
+        <h2 id="results-h">{msg.results.title}</h2>
         <button type="button" className="btn btn-small btn-quiet" onClick={onClear}>
-          Clear
+          {msg.clear}
         </button>
       </div>
-      {history.map((rec) => (
+      {history.map(describeJob).map((rec) => (
         <div key={rec.id} className="record">
           <h3 className="record-title">
             {rec.title} <span className="meta num">{rec.time}</span>
@@ -45,7 +30,7 @@ export function Results({ history, onClear }: { history: readonly JobRecord[]; o
                 <span className="result-status">
                   <span className="badge">
                     <StatusIcon s={r.status} />
-                    {WORD[r.status]}
+                    {msg.results.status[r.status]}
                   </span>
                 </span>
                 <span className="result-name">{r.name}</span>

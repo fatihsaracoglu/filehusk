@@ -1,18 +1,13 @@
 /**
- * UI check in Playwright's Chromium:
- *  1. Screenshots in light and dark: two for the README (docs/screenshots/), the
- *     rest only to look at (test-results/screenshots/).
- *  2. Reflow: no horizontal scrolling at 320 px, or at 640 px (a 1280 px
- *     window at 200% zoom).
- *  3. The production build under its CSP: no violations, the service worker
- *     registers, lazy chunks load, and a real Argon2id vector verifies.
- *
- * Runs its own dev and preview servers. Usage: npm run ui-check
+ * Screenshots, overflow at narrow widths in every language, and the production
+ * build under its CSP. Usage: npm run ui-check
  */
 import { chromium, type Browser, type Page } from '@playwright/test';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { build, createServer, preview } from 'vite';
+
+const LANGUAGES = readdirSync('src/i18n').map((f) => f.replace('.ts', '')).filter((f) => f !== 'index');
 
 const README_OUT = 'docs/screenshots';
 const OUT = 'test-results/screenshots';
@@ -24,20 +19,25 @@ const check = (ok: boolean, what: string) => {
 
 type Theme = 'light' | 'dark';
 
-async function open(browser: Browser, base: string, theme: Theme, viewport: { width: number; height: number }): Promise<Page> {
+async function open(browser: Browser, base: string, theme: Theme, viewport: { width: number; height: number }, language = 'en'): Promise<Page> {
   const ctx = await browser.newContext({ viewport, colorScheme: theme, reducedMotion: 'reduce' });
-  await ctx.addInitScript((t) => localStorage.setItem('filehusk-theme', t), theme);
+  await ctx.addInitScript(
+    ([t, l]) => {
+      localStorage.setItem('filehusk-theme', t!);
+      localStorage.setItem('filehusk-language', l!);
+    },
+    [theme, language],
+  );
   const page = await ctx.newPage();
   page.on('pageerror', (e) => failures.push(`page error: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error') failures.push(`console error: ${m.text()}`);
   });
   await page.goto(`${base}?opfs`);
-  await page.getByRole('heading', { name: 'Files to encrypt' }).waitFor();
+  await page.locator('#files-h').waitFor();
   return page;
 }
 
-/** A plausible folder in the origin-private file system for the folder picker stand-in. */
 async function seedInput(page: Page) {
   await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
@@ -84,7 +84,6 @@ async function encryptThenLoadVault(page: Page): Promise<string> {
     throw e;
   }
   await page.getByRole('button', { name: 'Clear', exact: true }).first().click();
-  // Drop the archive we just wrote back in, as a user would.
   await page.evaluate(async () => {
     const out = await (await navigator.storage.getDirectory()).getDirectoryHandle('filehusk-ui-test');
     const f = await (await out.getFileHandle('Taxes 2025.filehusk')).getFile();
@@ -188,6 +187,36 @@ async function screenshots(browser: Browser, base: string) {
   }
 }
 
+async function languages(browser: Browser, base: string) {
+  for (const code of LANGUAGES.filter((l) => l !== 'en')) {
+    const sizes = [[1280, 1000], [640, 800], [375, 812], [320, 640]] as const;
+    await Promise.all(sizes.map(async ([w, h]) => {
+      const page = await open(browser, base, 'light', { width: w, height: h }, code);
+      await seedInput(page);
+      const label = `${code} ${w}px`;
+      await noSideScroll(page, `${label} empty`);
+      const header = await page.locator('header').boundingBox();
+      if (w >= 375) check((header?.height ?? 99) <= 64, `${label}: header fits on one line (${header?.height}px)`);
+      await page.locator('.drop-actions .btn').nth(1).click();
+      await page.locator('.tree').first().waitFor();
+      await page.locator('.gen-row .btn').click();
+      await page.locator('.meter-text').waitFor();
+      await noSideScroll(page, `${label} encrypt`);
+      const clipped = await page.evaluate(() =>
+        [...document.querySelectorAll('button, .seg, label, h2')].filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1 && !e.closest('.tree')).map((e) => e.textContent?.trim()),
+      );
+      check(clipped.length === 0, `${label}: no cut-off labels${clipped.length ? ` (${clipped.join(' | ')})` : ''}`);
+      await page.evaluate(() => scrollTo(0, 0));
+      await page.screenshot({ path: join(OUT, `encrypt-${code}-${w}px.png`), fullPage: w < 640 });
+      await page.locator('.advanced-row').click();
+      await page.locator('dialog.sheet').waitFor();
+      await noSideScroll(page, `${label} advanced sheet`);
+      if (w === 1280) await page.screenshot({ path: join(OUT, `advanced-${code}.png`) });
+      await page.context().close();
+    }));
+  }
+}
+
 async function productionCsp(browser: Browser, base: string) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await ctx.addInitScript(() => {
@@ -236,6 +265,7 @@ const prodUrl = prod.resolvedUrls!.local[0]!;
 const browser = await chromium.launch();
 try {
   await screenshots(browser, devUrl);
+  await languages(browser, devUrl);
   await productionCsp(browser, prodUrl);
 } catch (e) {
   failures.push(`aborted: ${e instanceof Error ? e.message : String(e)}`);

@@ -4,14 +4,11 @@ import { ARGON2_LIMITS, Kdf, type KdfParams, KEY_LENGTH, PBKDF2_LIMITS, SALT_LEN
 import { VaultError } from './errors';
 import { validateKdfParams } from './header';
 
-/**
- * Run the password KDF named in `params`. Always validates the parameters
- * first, so a crafted header cannot request absurd memory or time.
- */
+/** Always validates the parameters first, so a crafted header cannot request absurd memory or time. */
 export async function runKdf(params: KdfParams, passphrase: Bytes, salt: Bytes): Promise<Bytes> {
   validateKdfParams(params);
-  if (passphrase.length === 0) throw new VaultError('INVALID_CREDENTIAL', 'The passphrase is empty.');
-  if (salt.length !== SALT_LENGTH) throw new VaultError('INTERNAL', 'Bad salt length.');
+  if (passphrase.length === 0) throw new VaultError('INVALID_CREDENTIAL', ['passphraseEmpty']);
+  if (salt.length !== SALT_LENGTH) throw new VaultError('INTERNAL', ['technical', 'Bad salt length.']);
   switch (params.kdf) {
     case Kdf.Argon2id:
       return argon2id({
@@ -43,22 +40,18 @@ export async function runKdf(params: KdfParams, passphrase: Bytes, salt: Bytes):
       return new Uint8Array(bits);
     }
     default:
-      throw new VaultError('INTERNAL', 'runKdf called without a password KDF.');
+      throw new VaultError('INTERNAL', ['technical', 'runKdf called without a password KDF.']);
   }
 }
 
 export interface CalibrationResult {
   readonly params: KdfParams;
-  /** Measured or extrapolated time for one derivation with `params`, in ms. */
   readonly estimatedMs: number;
 }
 
 const now = () => performance.now();
 
-/**
- * Benchmark this device and suggest parameters that take about `targetMs`.
- * Never goes below the format's floors (FORMAT.md §3.2).
- */
+/** Never suggests less than the format's floors (FORMAT.md §3.2). */
 export async function calibrate(kdf: Exclude<Kdf, 0>, targetMs = 1000): Promise<CalibrationResult> {
   const salt = new Uint8Array(SALT_LENGTH);
   const pw = new Uint8Array([0x63, 0x61, 0x6c]);
@@ -69,7 +62,6 @@ export async function calibrate(kdf: Exclude<Kdf, 0>, targetMs = 1000): Promise<
   };
 
   if (kdf === Kdf.Argon2id) {
-    // Measure one pass at 64 MiB, then trade iterations for memory.
     const probe: KdfParams = { kdf, p1: 65_536, p2: 2, p3: 1 };
     const perPass = (await time(probe)) / 2;
     let m = 65_536;
@@ -80,7 +72,6 @@ export async function calibrate(kdf: Exclude<Kdf, 0>, targetMs = 1000): Promise<
     }
     t = Math.min(ARGON2_LIMITS.tMax, Math.max(ARGON2_LIMITS.tMin, t));
     if (t === ARGON2_LIMITS.tMin && perPass * 2 > targetMs * 1.5) {
-      // Slow device: drop memory but never below the floor.
       m = Math.max(ARGON2_LIMITS.mMin, Math.round((m * targetMs) / (perPass * 2) / 1024) * 1024);
     }
     return { params: { kdf, p1: m, p2: t, p3: 1 }, estimatedMs: (perPass * t * m) / 65_536 };
@@ -89,7 +80,7 @@ export async function calibrate(kdf: Exclude<Kdf, 0>, targetMs = 1000): Promise<
     const probe: KdfParams = { kdf, p1: 15, p2: 8, p3: 1 };
     const ms = await time(probe);
     let logN = 15 + Math.round(Math.log2(Math.max(1, targetMs / ms)));
-    logN = Math.min(20, Math.max(15, logN)); // 2^20 · 8 · 128 = 1 GiB
+    logN = Math.min(20, Math.max(15, logN));
     return { params: { kdf, p1: logN, p2: 8, p3: 1 }, estimatedMs: ms * 2 ** (logN - 15) };
   }
   const probeIters = 100_000;

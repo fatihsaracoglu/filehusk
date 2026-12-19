@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { GeneratedPassphrase } from './diceware';
-import { formatBytes, int, plural } from './format';
+import { msg } from '../i18n';
+import { formatBytes, formatDecimal } from './format';
 import { EyeIcon, EyeOffIcon, FileIcon } from './icons';
 import { ring } from './motion';
 import { type Field, type KeyMode, type Needs, type Problem, type Secrets, usesKeyFile, usesPassphrase } from './plan';
@@ -13,8 +14,6 @@ export function errorLookup(problems: readonly Problem[], show: boolean): ErrorF
   return (f) => (show ? (problems.find((p) => p.field === f)?.message ?? null) : null);
 }
 
-// ---------- fields ----------
-
 interface SecretFieldProps {
   readonly id: string;
   readonly label: string;
@@ -25,7 +24,6 @@ interface SecretFieldProps {
   readonly reveal: boolean;
   readonly onReveal?: (() => void) | undefined;
   readonly mono?: boolean;
-  /** When this changes to a new object, the field rings once: its value was filled in for you. */
   readonly filledBy?: object | null;
 }
 
@@ -56,7 +54,7 @@ function SecretField({ id, label, value, onChange, error, hint, reveal, onReveal
           aria-describedby={describedBy}
         />
         {onReveal && (
-          <button type="button" className="icon-btn" aria-label={reveal ? 'Hide' : 'Show'} aria-pressed={reveal} aria-controls={id} onClick={onReveal}>
+          <button type="button" className="icon-btn" aria-label={reveal ? msg.key.hide : msg.key.show} aria-pressed={reveal} aria-controls={id} onClick={onReveal}>
             {reveal ? <EyeOffIcon /> : <EyeIcon />}
           </button>
         )}
@@ -81,10 +79,17 @@ function Meter({ strength, generated, passphrase }: { strength: Strength | null;
   const score = isGenerated ? 4 : (strength?.score ?? 0);
   const filled = Math.max(1, score);
   const tone = score >= 3 ? 'good' : score === 2 ? 'fair' : 'weak';
-  const label = isGenerated ? 'Strong' : (strength?.label ?? 'Checking…');
+  const t = msg.strength;
+  const label = isGenerated || strength ? t.labels[score] : t.checking;
   const detail = isGenerated
-    ? `${plural(generated.words, 'random word')} · ${generated.bits.toFixed(1)} bits`
-    : (strength?.warning ?? strength?.suggestion ?? (strength && strength.score >= 3 ? 'Long and unpredictable.' : null));
+    ? t.generated(generated.words, formatDecimal(generated.bits))
+    : strength?.warning
+      ? t.warnings[strength.warning]
+      : strength?.suggestion
+        ? t.suggestions[strength.suggestion]
+        : score >= 3
+          ? t.good
+          : null;
   return (
     <div className="meter" aria-live="polite">
       <div className={`meter-bar meter-${tone}`} aria-hidden="true">
@@ -117,7 +122,7 @@ function KeyFileField({
   return (
     <div className="field" role="group" aria-labelledby={`${id}-l`}>
       <span className="label" id={`${id}-l`}>
-        Key file
+        {msg.keyFile}
       </span>
       {file ? (
         <div className="keyfile">
@@ -126,16 +131,16 @@ function KeyFileField({
           <span className="meta num">{formatBytes(file.size)}</span>
           <span className="spacer" />
           <button type="button" className="btn btn-small" id="keyfile-btn" onClick={onChoose}>
-            Change…
+            {msg.key.change}
           </button>
           <button type="button" className="btn btn-small btn-quiet" onClick={onClear}>
-            Remove
+            {msg.key.remove}
           </button>
         </div>
       ) : (
         <div>
           <button type="button" className="btn" id="keyfile-btn" onClick={onChoose} aria-describedby={`${id}-h`}>
-            Choose key file…
+            {msg.key.choose}
           </button>
         </div>
       )}
@@ -147,14 +152,7 @@ function KeyFileField({
   );
 }
 
-// ---------- encrypt ----------
-
-const KEY_MODES: readonly { value: KeyMode; label: string }[] = [
-  { value: 'passphrase', label: 'Passphrase' },
-  { value: 'keyfile', label: 'Key file' },
-  { value: 'both', label: 'Both' },
-  { value: 'random', label: 'Random key' },
-];
+const KEY_MODES: readonly KeyMode[] = ['passphrase', 'keyfile', 'both', 'random'];
 
 interface KeyPanelProps {
   readonly keyMode: KeyMode;
@@ -166,7 +164,7 @@ interface KeyPanelProps {
   readonly onGenerate: () => void;
   readonly onChooseKeyFile: () => void;
   readonly errorFor: ErrorFor;
-  readonly cleared: string | null;
+  readonly cleared: boolean;
   readonly done: boolean;
 }
 
@@ -176,25 +174,25 @@ export function KeyPanel(p: KeyPanelProps) {
   const isGenerated = p.generated !== null && p.generated.phrase === p.secrets.passphrase;
   return (
     <section className="step" aria-labelledby="key-h">
-      <StepHead n={2} id="key-h" title="Key" done={p.done} />
+      <StepHead n={2} id="key-h" title={msg.key.title} done={p.done} />
       <div className="step-body">
-      <fieldset className="segmented" style={segStyle(KEY_MODES.length, KEY_MODES.findIndex((m) => m.value === p.keyMode))}>
-        <legend className="sr-only">What the key comes from</legend>
+      <fieldset className="segmented" style={segStyle(KEY_MODES.length, KEY_MODES.indexOf(p.keyMode))}>
+        <legend className="sr-only">{msg.key.source}</legend>
         {KEY_MODES.map((m) => (
-          <label key={m.value} className={p.keyMode === m.value ? 'seg on' : 'seg'}>
-            <input type="radio" name="key-mode" value={m.value} checked={p.keyMode === m.value} onChange={() => p.onKeyMode(m.value)} />
-            {m.label}
+          <label key={m} className={p.keyMode === m ? 'seg on' : 'seg'}>
+            <input type="radio" name="key-mode" value={m} checked={p.keyMode === m} onChange={() => p.onKeyMode(m)} />
+            {msg.key.modes[m]}
           </label>
         ))}
       </fieldset>
 
-      {p.cleared && <p className="hint">{p.cleared}</p>}
+      {p.cleared && <p className="hint">{msg.key.cleared}</p>}
 
       {showPass && (
         <>
           <SecretField
             id="pass"
-            label="Passphrase"
+            label={msg.passphrase}
             value={p.secrets.passphrase}
             onChange={(v) => p.onSecrets({ passphrase: v })}
             error={p.errorFor('passphrase')}
@@ -204,13 +202,13 @@ export function KeyPanel(p: KeyPanelProps) {
           />
           <div className="gen-row">
             <button type="button" className="btn btn-small" onClick={p.onGenerate}>
-              Generate
+              {msg.key.generate}
             </button>
-            <span className="hint">Six random words from the EFF list. Write them down.</span>
+            <span className="hint">{msg.key.generateHint}</span>
           </div>
           <SecretField
             id="confirm"
-            label="Confirm passphrase"
+            label={msg.key.confirm}
             value={p.secrets.confirm}
             onChange={(v) => p.onSecrets({ confirm: v })}
             error={p.errorFor('confirm')}
@@ -227,21 +225,17 @@ export function KeyPanel(p: KeyPanelProps) {
           onChoose={p.onChooseKeyFile}
           onClear={() => p.onSecrets({ keyFile: null })}
           error={p.errorFor('keyFile')}
-          hint="Any file works, such as a photo. Keep an exact copy: if it changes by a single byte, these files can’t be decrypted."
+          hint={msg.key.keyFileHint}
         />
       )}
 
       {p.keyMode === 'random' && (
-        <p className="hint">
-          A new 256-bit key is made when you start, and shown to you once. Nothing else can decrypt the result, so you have to save it.
-        </p>
+        <p className="hint">{msg.key.randomHint}</p>
       )}
       </div>
     </section>
   );
 }
-
-// ---------- decrypt ----------
 
 interface UnlockPanelProps {
   readonly needs: Needs;
@@ -250,27 +244,27 @@ interface UnlockPanelProps {
   readonly onSecrets: (s: Partial<Secrets>) => void;
   readonly onChooseKeyFile: () => void;
   readonly errorFor: ErrorFor;
-  readonly cleared: string | null;
+  readonly cleared: boolean;
   readonly done: boolean;
 }
 
 export function UnlockPanel(p: UnlockPanelProps) {
   const [reveal, setReveal] = useState(false);
   const [revealKey, setRevealKey] = useState(false);
-  const share = (n: number) => (n && n < p.needs.known ? `Needed by ${int.format(n)} of ${int.format(p.needs.known)} files.` : undefined);
+  const share = (n: number) => (n && n < p.needs.known ? msg.unlock.neededBy(n, p.needs.known) : undefined);
   const nothingKnown = p.needs.known === 0;
   return (
     <section className="step" aria-labelledby="unlock-h">
-      <StepHead n={2} id="unlock-h" title="Unlock" done={p.done} />
+      <StepHead n={2} id="unlock-h" title={msg.unlock.title} done={p.done} />
       <div className="step-body">
-      {p.cleared && <p className="hint">{p.cleared}</p>}
+      {p.cleared && <p className="hint">{msg.key.cleared}</p>}
       {nothingKnown && (
-        <p className="hint">{p.vaults ? 'Reading the file headers…' : 'Add files first. Filehusk asks only for what they need.'}</p>
+        <p className="hint">{p.vaults ? msg.unlock.reading : msg.unlock.addFirst}</p>
       )}
       {p.needs.passphrase > 0 && (
         <SecretField
           id="pass"
-          label="Passphrase"
+          label={msg.passphrase}
           value={p.secrets.passphrase}
           onChange={(v) => p.onSecrets({ passphrase: v })}
           error={p.errorFor('passphrase')}
@@ -285,17 +279,17 @@ export function UnlockPanel(p: UnlockPanelProps) {
           onChoose={p.onChooseKeyFile}
           onClear={() => p.onSecrets({ keyFile: null })}
           error={p.errorFor('keyFile')}
-          hint={share(p.needs.keyFile) ?? 'The exact file used when these were encrypted.'}
+          hint={share(p.needs.keyFile) ?? msg.unlock.keyFileHint}
         />
       )}
       {p.needs.rawKey > 0 && (
         <SecretField
           id="rawkey"
-          label="Generated key"
+          label={msg.generatedKey}
           value={p.secrets.rawKey}
           onChange={(v) => p.onSecrets({ rawKey: v })}
           error={p.errorFor('rawKey')}
-          hint={share(p.needs.rawKey) ?? 'The 43-character key shown when these files were encrypted.'}
+          hint={share(p.needs.rawKey) ?? msg.unlock.rawKeyHint}
           reveal={revealKey}
           onReveal={() => setRevealKey((r) => !r)}
           mono
