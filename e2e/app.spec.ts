@@ -183,6 +183,42 @@ test('refuses to run outside a secure context, with a clear reason', async ({ pa
   await expect(page.getByRole('heading', { name: 'Files to encrypt' })).toHaveCount(0);
 });
 
+test('Encrypt and Decrypt each keep their own files', async ({ app: page, work }) => {
+  const rows = page.locator('.row.file');
+  const mode = (name: string) => page.getByRole('group', { name: 'Mode' }).getByRole('button', { name, exact: true });
+  const notes = join(work, 'notes.txt');
+  writeFileSync(notes, 'notes');
+
+  await addFiles(page, [notes]);
+  await expect(rows).toHaveText([/notes\.txt/]);
+  await mode('Decrypt').click();
+  await expect(rows).toHaveCount(0);
+  await addFiles(page, [VECTOR]);
+  await expect(rows).toHaveText([/\.filehusk/]);
+  await mode('Encrypt').click();
+  await expect(rows).toHaveText([/notes\.txt/]);
+
+  // Added in the wrong section: the app switches, and the file goes along.
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await mode('Decrypt').click();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await addFiles(page, [notes]);
+  await expect(mode('Encrypt')).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows).toHaveText([/notes\.txt/]);
+  await mode('Decrypt').click();
+  await expect(rows).toHaveCount(0);
+  await mode('Encrypt').click();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await addFiles(page, [VECTOR]);
+  await expect(mode('Decrypt')).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows).toHaveText([/\.filehusk/]);
+  await page.getByRole('button', { name: /instead/ }).click();
+  await expect(mode('Encrypt')).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows).toHaveText([/\.filehusk/]);
+  await mode('Decrypt').click();
+  await expect(rows).toHaveCount(0);
+});
+
 test('keyboard: ? opens the shortcuts, Esc closes them', async ({ app: page }) => {
   await page.keyboard.press('Shift+?');
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();

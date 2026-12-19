@@ -79,6 +79,13 @@ export function removePath(sel: Selection, path: string): Selection {
   return { files, emptyDirs };
 }
 
+export function subtract(sel: Selection, other: Selection): Selection {
+  return {
+    files: new Map([...sel.files].filter(([p]) => !other.files.has(p))),
+    emptyDirs: new Set([...sel.emptyDirs].filter((d) => !other.emptyDirs.has(d))),
+  };
+}
+
 export interface TreeNode {
   readonly name: string;
   readonly path: string;

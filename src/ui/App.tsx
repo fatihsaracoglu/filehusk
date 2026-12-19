@@ -4,7 +4,7 @@ import { VaultError } from '../core/errors';
 import { errorText, type Language, language as currentLanguage, LANGUAGES, msg, rememberLanguage, setLanguage } from '../i18n';
 import { type Capabilities, detectCapabilities } from '../io/capabilities';
 import { captureDrop, isVault, type Picked, pickFiles, pickFolder, pickKeyFile } from '../io/input';
-import { addPicked, emptySelection, removePath, type Selection, totals } from '../io/selection';
+import { addPicked, emptySelection, removePath, type Selection, subtract, totals } from '../io/selection';
 import { pipeJob, type PipeResult } from '../io/sink';
 import { watchForUpdate } from '../io/sw-register';
 import { type ClientEvent, startWorkerJob } from '../worker/client';
@@ -66,7 +66,8 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
   const [theme, setTheme] = useState<ThemePref>(readTheme);
   const [language, setLanguageState] = useState<Language>(currentLanguage);
   const [mode, setMode] = useState<Mode>('encrypt');
-  const [selection, setSelection] = useState<Selection>(emptySelection);
+  const [selections, setSelections] = useState<Readonly<Record<Mode, Selection>>>({ encrypt: emptySelection, decrypt: emptySelection });
+  const selection = selections[mode];
   const [info, setInfo] = useState<ReadonlyMap<Blob, VaultInfo>>(new Map());
   const infoRef = useRef(info);
   infoRef.current = info;
@@ -189,18 +190,37 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
   };
 
   // Refs so that several quick adds in a row build on each other before React re-renders.
-  const selRef = useRef(selection);
-  selRef.current = selection;
+  const selRef = useRef(selections);
+  selRef.current = selections;
   const modeRef = useRef(mode);
   modeRef.current = mode;
 
+  const select = useCallback((m: Mode, s: Selection) => {
+    selRef.current = { ...selRef.current, [m]: s };
+    setSelections(selRef.current);
+  }, []);
+
   const add = useCallback(async (picked: Picked | null, viaFolderInput = false) => {
     if (!picked || (picked.files.length === 0 && picked.emptyDirs.length === 0)) return;
-    const cur = selRef.current;
+    const from = modeRef.current;
+    const cur = selRef.current[from];
     const wasEmpty = cur.files.size === 0 && cur.emptyDirs.size === 0;
-    const r = addPicked(cur, picked);
-    selRef.current = r.selection;
-    setSelection(r.selection);
+    let r = addPicked(cur, picked);
+    select(from, r.selection);
+
+    const flags = await Promise.all(picked.files.map((f) => isVault(f.file).catch(() => false)));
+    if (modeRef.current !== from) return;
+    const vaults = flags.filter(Boolean).length;
+    const n = picked.files.length;
+    const moved = r.selection;
+    const to: Mode = from === 'encrypt' ? 'decrypt' : 'encrypt';
+    const switching = wasEmpty && n > 0 && vaults === (from === 'encrypt' ? n : 0);
+    if (switching) {
+      select(from, subtract(selRef.current[from], moved));
+      r = addPicked(selRef.current[to], picked);
+      select(to, r.selection);
+      setMode(to);
+    }
 
     const out: Notice[] = [];
     if (r.rejected.length) {
@@ -214,31 +234,27 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
     if (r.duplicates) out.push({ tone: 'info', text: () => msg.notices.duplicates(r.duplicates) });
     if (viaFolderInput) out.push({ tone: 'info', text: () => msg.notices.emptyFolders });
 
-    const flags = await Promise.all(picked.files.map((f) => isVault(f.file).catch(() => false)));
-    const vaults = flags.filter(Boolean).length;
-    const n = picked.files.length;
-    const m = modeRef.current;
-    if (m === 'encrypt' && n > 0 && vaults === n && wasEmpty) {
-      setMode('decrypt');
+    if (switching && to === 'decrypt') {
       out.push({
         tone: 'info',
         text: () => msg.notices.switchedToDecrypt(n),
         action: {
           label: () => msg.notices.encryptInstead(n),
           run: () => {
+            select('decrypt', subtract(selRef.current.decrypt, moved));
+            select('encrypt', addPicked(selRef.current.encrypt, picked).selection);
             setMode('encrypt');
             setNotices([]);
           },
         },
       });
-    } else if (m === 'decrypt' && n > 0 && vaults === 0 && wasEmpty) {
-      setMode('encrypt');
+    } else if (switching) {
       out.push({ tone: 'info', text: () => msg.notices.switchedToEncrypt(n) });
-    } else if (m === 'encrypt' && vaults > 0) {
+    } else if (from === 'encrypt' && vaults > 0) {
       out.push({ tone: 'warn', text: () => msg.notices.alreadyEncrypted(vaults) });
     }
     setNotices(out);
-  }, []);
+  }, [select]);
 
   const reportPickError = (e: unknown) =>
     setNotices([{ tone: 'warn', text: () => msg.notices.pickerRefused(e instanceof Error ? e.message : null) }]);
@@ -569,16 +585,14 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
               onDismissNotices={() => setNotices([])}
               onAddFiles={addFiles}
               onAddFolder={addFolder}
-              onRemove={(p) => setSelection((s) => removePath(s, p))}
-              onRemoveUnreadable={() =>
-                setSelection((s) => {
-                  let next = s;
-                  for (const f of s.files.values()) if (info.get(f.file)?.state === 'error') next = removePath(next, f.path);
-                  return next;
-                })
-              }
+              onRemove={(p) => select(mode, removePath(selection, p))}
+              onRemoveUnreadable={() => {
+                let next = selection;
+                for (const f of selection.files.values()) if (info.get(f.file)?.state === 'error') next = removePath(next, f.path);
+                select(mode, next);
+              }}
               onClear={() => {
-                setSelection(emptySelection);
+                select(mode, emptySelection);
                 setNotices([]);
               }}
             />
