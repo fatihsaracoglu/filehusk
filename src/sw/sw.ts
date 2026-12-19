@@ -24,7 +24,9 @@ self.addEventListener('install', (event) => {
       }
       // The first install takes over at once (streamed downloads need it).
       // An update waits until no tab uses the old version, so a running job is never disturbed.
-      if (!self.registration.active) await self.skipWaiting();
+      // In development (nothing precached) it always takes over: a worker left on
+      // localhost by older code would otherwise stay in charge across reloads.
+      if (!self.registration.active || !PRECACHE.length) await self.skipWaiting();
     })(),
   );
 });
