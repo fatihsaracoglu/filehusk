@@ -32,6 +32,8 @@ export interface Secrets {
 
 export const EMPTY_SECRETS: Secrets = { passphrase: '', confirm: '', keyFile: null, rawKey: '' };
 
+export const hasSecrets = (s: Secrets): boolean => s.passphrase !== '' || s.confirm !== '' || s.keyFile !== null || s.rawKey !== '';
+
 export type VaultInfo =
   | { readonly state: 'ok'; readonly summary: HeaderSummary }
   | { readonly state: 'error'; readonly error: VaultError };

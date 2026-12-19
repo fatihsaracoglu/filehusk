@@ -22,6 +22,7 @@ import {
   EMPTY_SECRETS,
   type EncryptSettings,
   type Field,
+  hasSecrets,
   kdfProblem,
   needsOf,
   planDecrypt,
@@ -73,10 +74,11 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
   infoRef.current = info;
   const [notices, setNotices] = useState<readonly Notice[]>([]);
   const [settings, setSettings] = useState<EncryptSettings>(DEFAULT_ENCRYPT);
-  const [secrets, setSecrets] = useState<Secrets>(EMPTY_SECRETS);
+  const [allSecrets, setAllSecrets] = useState<Readonly<Record<Mode, Secrets>>>({ encrypt: EMPTY_SECRETS, decrypt: EMPTY_SECRETS });
+  const secrets = allSecrets[mode];
   const [generated, setGenerated] = useState<GeneratedPassphrase | null>(null);
   const [strength, setStrength] = useState<Strength | null>(null);
-  const [cleared, setCleared] = useState(false);
+  const [cleared, setCleared] = useState<readonly Mode[]>([]);
   const [attempted, setAttempted] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [calibrating, setCalibrating] = useState(false);
@@ -157,19 +159,23 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
     };
   }, [mode, selection]);
 
-  const clearSecrets = useCallback((idle: boolean) => {
-    setSecrets(EMPTY_SECRETS);
-    setGenerated(null);
-    setStrength(null);
-    setCleared(idle);
+  const clearSecrets = useCallback((modes: readonly Mode[]) => {
+    setAllSecrets((cur) => ({ ...cur, ...Object.fromEntries(modes.map((m) => [m, EMPTY_SECRETS])) }));
+    if (modes.includes('encrypt')) {
+      setGenerated(null);
+      setStrength(null);
+    }
   }, []);
 
-  const hasSecrets = secrets.passphrase !== '' || secrets.confirm !== '' || secrets.keyFile !== null || secrets.rawKey !== '';
+  const encryptHasSecrets = hasSecrets(allSecrets.encrypt);
+  const decryptHasSecrets = hasSecrets(allSecrets.decrypt);
   useEffect(() => {
-    if (!hasSecrets || busy) return;
+    const filled: Mode[] = [...(encryptHasSecrets ? ['encrypt' as const] : []), ...(decryptHasSecrets ? ['decrypt' as const] : [])];
+    if (!filled.length || busy) return;
     let timer = setTimeout(fire, IDLE_CLEAR_MS);
     function fire() {
-      clearSecrets(true);
+      clearSecrets(filled);
+      setCleared(filled);
     }
     const bump = () => {
       clearTimeout(timer);
@@ -182,11 +188,11 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
       window.removeEventListener('keydown', bump);
       window.removeEventListener('pointerdown', bump);
     };
-  }, [hasSecrets, busy, clearSecrets]);
+  }, [encryptHasSecrets, decryptHasSecrets, busy, clearSecrets]);
 
   const updateSecrets = (s: Partial<Secrets>) => {
-    setCleared(false);
-    setSecrets((cur) => ({ ...cur, ...s }));
+    setCleared((c) => c.filter((m) => m !== mode));
+    setAllSecrets((cur) => ({ ...cur, [mode]: { ...cur[mode], ...s } }));
   };
 
   // Refs so that several quick adds in a row build on each other before React re-renders.
@@ -408,7 +414,7 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
         ? buildEncrypt(selection, settings, secrets, effectiveArchiveName(selection, settings), rawKey)
         : buildDecrypt(kind, selection, secrets, sink);
     // The worker now holds the only copy of the secret bytes; the UI forgets the text.
-    clearSecrets(false);
+    clearSecrets([mode]);
     setAttempted(false);
 
     const startedAt = performance.now();
@@ -608,7 +614,7 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
                   onGenerate={generate}
                   onChooseKeyFile={chooseKeyFile}
                   errorFor={errorFor}
-                  cleared={cleared}
+                  cleared={cleared.includes(mode)}
                   done={keyDone}
                 />
                 <OutputPanel
@@ -631,7 +637,7 @@ export function App({ initialCaps, swReady }: { initialCaps: Capabilities; swRea
                   onSecrets={updateSecrets}
                   onChooseKeyFile={chooseKeyFile}
                   errorFor={errorFor}
-                  cleared={cleared}
+                  cleared={cleared.includes(mode)}
                   done={keyDone}
                 />
                 <DecryptOutputPanel warnings={plan.warnings} where={plan.where} tierHint={tierHint(caps)} done={saveDone} />

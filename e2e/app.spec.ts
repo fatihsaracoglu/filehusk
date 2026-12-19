@@ -219,6 +219,39 @@ test('Encrypt and Decrypt each keep their own files', async ({ app: page, work }
   await expect(rows).toHaveCount(0);
 });
 
+test('Encrypt and Decrypt each keep their own passphrase, and forget it after 5 idle minutes', async ({ app: page }) => {
+  const mode = (name: string) => page.getByRole('group', { name: 'Mode' }).getByRole('button', { name, exact: true });
+  const pass = page.locator('#pass');
+  const cleared = page.getByText(/were cleared after 5 minutes/);
+  await page.clock.install();
+
+  await pass.fill('for encrypting');
+  await mode('Decrypt').click();
+  await addFiles(page, [VECTOR]);
+  await expect(pass).toHaveValue('');
+  await pass.fill(VECTOR_PASS);
+  await mode('Encrypt').click();
+  await expect(pass).toHaveValue('for encrypting');
+
+  // A job clears the section it ran in, not the other one.
+  await mode('Decrypt').click();
+  await runCollecting(page, 'Verify only', 0);
+  await expect(page.locator('.record').first().locator('.result-verified')).toHaveCount(1);
+  await expect(pass).toHaveValue('');
+  await mode('Encrypt').click();
+  await expect(pass).toHaveValue('for encrypting');
+
+  // The idle limit clears both, whichever one is on screen.
+  await mode('Decrypt').click();
+  await pass.fill('for decrypting');
+  await page.clock.fastForward('05:01');
+  await expect(pass).toHaveValue('');
+  await expect(cleared).toBeVisible();
+  await mode('Encrypt').click();
+  await expect(pass).toHaveValue('');
+  await expect(cleared).toBeVisible();
+});
+
 test('keyboard: ? opens the shortcuts, Esc closes them', async ({ app: page }) => {
   await page.keyboard.press('Shift+?');
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
