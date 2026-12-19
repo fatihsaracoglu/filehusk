@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+*.local
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
+
+# Local editor and assistant settings
+.claude/
+.vscode/
+.idea/

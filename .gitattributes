@@ -1,0 +1,8 @@
+# LF everywhere, so the shell script and checksummed files work on every OS.
+* text=auto eol=lf
+
+# Compared byte for byte by the tests: never convert.
+*.filehusk binary
+*.woff2 binary
+*.png binary
+src/ui/assets/eff_large_wordlist.txt -text

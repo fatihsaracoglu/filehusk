@@ -1,0 +1,42 @@
+{
+  "name": "filehusk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-only file and folder encryption",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p . && vite build",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "decrypt": "node tools/decrypt.ts",
+    "ui-check": "node tools/ui-check.ts",
+    "icons": "node tools/icons.ts",
+    "e2e": "playwright test",
+    "perf": "node tools/perf.ts"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@zxcvbn-ts/core": "4.3.0",
+    "@zxcvbn-ts/language-common": "4.2.0",
+    "@zxcvbn-ts/language-en": "4.1.2",
+    "hash-wasm": "4.13.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}
