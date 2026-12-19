@@ -1878,6 +1878,18 @@ fieldset.group:disabled {
   letter-spacing: -0.015em;
 }
 
+/* The description in index.html. It waits a moment, so it never flashes before
+   the app appears; also with reduced motion, as this isn't movement. */
+.about {
+  animation: appear 1ms linear 1s backwards !important;
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
 /* ---------- motion ---------- */
 
 /* Everything that enters, lands or loops lives here, so people who ask for

@@ -230,3 +230,23 @@ test('refuses to run inside another page, even on a host that sends no headers',
   await expect(inner.getByText(/in its own tab/)).toBeVisible();
   await expect(inner.getByRole('heading', { name: 'Files to encrypt' })).toHaveCount(0);
 });
+
+test('without JavaScript, the page still says what it is', async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ javaScriptEnabled: false, reducedMotion: 'reduce' });
+  const page = await ctx.newPage();
+  await page.goto(baseURL!);
+  await expect(page).toHaveTitle('Filehusk – Encrypt files and folders in your browser');
+  await expect(page.getByRole('heading', { name: 'Encrypt files and folders in your browser' })).toBeVisible();
+  // Playwright's text search skips <noscript>, so look the element up directly.
+  const notice = page.locator('noscript p');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('Filehusk needs JavaScript');
+  // Only the published site names an address; a plain build must not.
+  await expect(page.locator('link[rel="canonical"], meta[property="og:image"]')).toHaveCount(0);
+  await ctx.close();
+});
+
+test('the description is gone once the app has started', async ({ app: page }) => {
+  await expect(page.locator('.about')).toHaveCount(0);
+  await expect(page.locator('main')).toHaveCount(1);
+});

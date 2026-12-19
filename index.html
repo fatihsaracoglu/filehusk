@@ -11,12 +11,24 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
-    <title>Filehusk</title>
+    <title>Filehusk – Encrypt files and folders in your browser</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Filehusk" />
+    <meta property="og:title" content="Filehusk – Encrypt files and folders in your browser" />
+    <meta property="og:description" content="Encrypt and decrypt files and folders in your browser. Nothing leaves your device." />
     <script src="./theme-init.js"></script>
   </head>
   <body>
-    <div id="root"></div>
-    <noscript>Filehusk needs JavaScript: all encryption happens in this page.</noscript>
+    <div id="root">
+      <!-- For search engines, link previews and slow connections. The app replaces it when it starts. -->
+      <main class="blocked about">
+        <h1>Encrypt files and folders in your browser</h1>
+        <p>Filehusk encrypts and decrypts files on your own device. Nothing is uploaded, and it works offline after the first visit.</p>
+        <p>Choose a passphrase, a key file or a random key. Files are protected with AES-256-GCM or XChaCha20-Poly1305, and large files and whole folders work too.</p>
+        <p>Filehusk is free and open source.</p>
+        <noscript><p>Filehusk needs JavaScript: all encryption happens in this page.</p></noscript>
+      </main>
+    </div>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>

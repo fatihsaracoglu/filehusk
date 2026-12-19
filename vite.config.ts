@@ -7,7 +7,7 @@ import { CSP_META, headersFile, headersFor } from './tools/security-headers.ts';
 import { defineConfig } from 'vitest/config';
 
 /** Files in public/ that are copied to the build but must not be precached. */
-const NOT_PRECACHED = new Set(['_headers']);
+const NOT_PRECACHED = new Set(['_headers', 'social-preview.png']);
 
 function publicFiles(dir = 'public'): string[] {
   const out: string[] = [];
@@ -108,9 +108,40 @@ function securityHeaders(): Plugin {
   };
 }
 
+/**
+ * Tags that need the site's full address: the canonical link and the link
+ * preview image. Only added when FILEHUSK_SITE_URL is set, as the publish
+ * workflow does, so that other copies never point to someone else's site.
+ */
+function siteAddress(): Plugin {
+  const site = process.env['FILEHUSK_SITE_URL'];
+  if (site && !/^https:\/\/[^\s"<>]+\/$/.test(site)) throw new Error('FILEHUSK_SITE_URL must start with https:// and end with /');
+  return {
+    name: 'filehusk-site-address',
+    apply: 'build',
+    transformIndexHtml: (html) =>
+      site
+        ? html.replace(
+            '</title>',
+            `</title>
+    <link rel="canonical" href="${site}" />
+    <meta property="og:url" content="${site}" />
+    <meta property="og:image" content="${site}social-preview.png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content="The Filehusk logo: a file whose folded corner is a leaf" />
+    <meta name="twitter:card" content="summary_large_image" />`,
+          )
+        : html,
+    generateBundle() {
+      if (site) this.emitFile({ type: 'asset', fileName: 'social-preview.png', source: readFileSync('docs/brand/social-preview.png') });
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react(), serviceWorker(), securityHeaders()],
+  plugins: [react(), siteAddress(), serviceWorker(), securityHeaders()],
   worker: { format: 'es' },
   // The largest chunk is the zxcvbn English dictionary, loaded only once someone types a passphrase.
   // No module-preload polyfill: it uses fetch(), and the page itself never needs the network.
